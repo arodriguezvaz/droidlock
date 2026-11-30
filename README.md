@@ -1,110 +1,108 @@
-# banksman-opencode
+# droidlock
 
-**Unofficial OpenCode integration for [banksman](https://github.com/Twinsen81/banksman): one
-Android emulator per OpenCode session, without agents fighting over `adb` or Gradle.**
+**Multi-agent Android emulator & device lease manager built on [droidlock](https://github.com/Twinsen81/banksman): one Android emulator per agent session, without agents fighting over `adb` or Gradle.**
 
-> This is a downstream distribution, not the official banksman project. It is not affiliated with
-> or endorsed by the banksman authors. The upstream project and its Apache-2.0 license are
-> credited below.
+> **Upstream attribution**: `droidlock` is an unofficial downstream distribution based on [Twinsen81/banksman](https://github.com/Twinsen81/banksman) (Apache-2.0). It is not affiliated with or endorsed by the banksman authors. The upstream project and its Apache-2.0 license are credited in [LICENSE](LICENSE), [NOTICE](NOTICE), and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 [![CI](https://github.com/arodriguezvaz/banksman-opencode/actions/workflows/ci.yml/badge.svg)](https://github.com/arodriguezvaz/banksman-opencode/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 
 ## Why
 
-OpenCode runs every session under one `opencode serve` process. Upstream banksman identifies a
-holder by the nearest agent process, so all OpenCode sessions look like one holder and can use
-each other's emulator. This distribution adds OpenCode session identity to the engine, an `adb`
-shim that acquires the session's lease, and a plugin that does the same for Gradle device tasks.
+Upstream [banksman](https://github.com/Twinsen81/banksman) already supports Claude Code and Codex sessions natively. However, multi-session coding agents like **OpenCode** and **Antigravity** can share a parent server or daemon process across conversations, and developers often use several coding agents on the same machine.
+
+`droidlock` extends droidlock with:
+- **Session-level isolation** for OpenCode, Antigravity, and other coding agents.
+- A **universal `adb` shim** (`~/.local/bin/adb`) that automatically acquires/adopts the session's lease.
+- **Native plugins & hooks** for OpenCode and Antigravity (covering `./gradlew` device tasks, Maestro, Flutter, React Native, Expo, and automatic lease release on turn end).
+- **Agent skills (`SKILL.md`)** for 12 popular coding agents.
+- An **interactive installer** that auto-detects which agents you have installed and lets you pick which ones to configure.
+
+## Supported Agents
+
+| Agent | Auto-detected via | What `droidlock` installs |
+|---|---|---|
+| **Claude Code** | `~/.claude` / `claude` | `SKILL.md` (uses upstream native `CLAUDE_CODE_SESSION_ID` / `CLAUDE_PID`) |
+| **Cursor** | `~/.cursor` / `cursor` | `SKILL.md` + universal `adb` shim |
+| **Codex CLI** | `~/.codex` / `codex` | `SKILL.md` (uses upstream native `CODEX_SESSION_ID`) + universal `adb` shim |
+| **OpenCode** | `~/.config/opencode` / `opencode` | TypeScript plugin + universal `adb` shim |
+| **Hermes Agent** | `~/.hermes` / `hermes` | `SKILL.md` + universal `adb` shim |
+| **Gemini CLI** | `~/.gemini` / `gemini` | `SKILL.md` + universal `adb` shim |
+| **Antigravity** | `~/.gemini/config` / `agy` | Native plugin (`plugin.json`, `hooks.json`, `hook.py`, `SKILL.md`) + universal `adb` shim |
+| **Kiro** | `~/.kiro` / `kiro` | `SKILL.md` + universal `adb` shim |
+| **VS Code (Copilot Chat)** | `~/.vscode` / `code` | `SKILL.md` (`~/.copilot/skills/droidlock/SKILL.md`) + universal `adb` shim |
+| **GitHub Copilot CLI** | `~/.copilot` / `copilot` | `SKILL.md` + universal `adb` shim |
+| **JetBrains IDEs (Copilot)** | `~/.config/JetBrains` / `~/.config/github-copilot` | `SKILL.md` + universal `adb` shim |
+| **Pi** | `~/.pi/agent` / `pi` | `SKILL.md` + universal `adb` shim |
+
+See [docs/agents.md](docs/agents.md) for full details per agent.
 
 ## Install
 
-Requirements: Linux or macOS, Python 3.11+, the Android SDK (`platform-tools`, `emulator`) with at
-least one AVD, and OpenCode 2.2 or newer. The package uses only the Python standard library.
+Requirements: Linux or macOS, Python 3.11+ (standard library only, zero external dependencies), and the Android SDK (`platform-tools`, `emulator`) with at least one AVD.
 
 ```sh
-# From a checkout:
-./install.sh --dry-run       # show every file it would write
-./install.sh                 # ask once, then write
-./install.sh --yes           # or apply without questions
+# Interactive installer (detects installed agents and lets you toggle them):
+./install.sh
 
-# Without a checkout:
-curl -fsSL https://raw.githubusercontent.com/arodriguezvaz/banksman-opencode/main/install.sh | sh
+# Non-interactive options:
+./install.sh --dry-run                       # preview what would change
+./install.sh --yes                           # install for all detected agents
+./install.sh --agents opencode,antigravity,pi --yes
+./install.sh --agents all --yes
 ```
 
-`install.sh` puts the fork on `PATH` and runs `banksman admin install-opencode`, which writes:
-
-| What | Where |
-|---|---|
-| banksman adb wrapper (the guard) | `~/.local/share/banksman/bin/adb` |
-| OpenCode adb shim | `~/.local/bin/adb` |
-| Gradle guard | `~/.gradle/init.d/` and `~/.gradle/banksman/` |
-| Example configuration | `~/.config/banksman/config.toml` (never overwritten) |
-| Plugin | `~/.config/opencode/plugins/banksman-opencode/` |
-
-It prints the `plugins` line for `opencode.jsonc` (optional: OpenCode discovers the plugin in
-`~/.config/opencode/plugins/`; listing it pins it explicitly), and the permissions that keep
-`banksman admin` and raw adb paths away from agents. Then allow the AVDs and check the install:
+Then allow your AVDs and verify the setup from a normal user terminal:
 
 ```sh
-banksman admin discover --all --yes    # or ./install.sh --yes --discover
-banksman admin doctor
+droidlock admin discover --all --yes          # or ./install.sh --yes --discover
+droidlock admin doctor
 ```
 
-Run `banksman admin` from a normal terminal: the OpenCode permissions deny it to agents.
+> Run `droidlock admin` from your own terminal: agent hooks/permissions intentionally block agents from running admin commands.
 
 ## How it works
 
 ```text
-OpenCode session A ── adb ... ──> adb shim ──> banksman lease + adb guard ──> emulator-5554
-                   └─ ./gradlew ... ──> plugin ──> ANDROID_SERIAL + lease ──> Gradle guard
+Agent session A ── adb ... ────────> universal adb shim ──> droidlock lease + adb guard ──> emulator-5554
+                └─ ./gradlew ... ──> plugin / hook ───────> ANDROID_SERIAL + lease ──────> Gradle guard
 
-OpenCode session B ── adb ... ──> adb shim ──> "held by session A" (refused)
+Agent session B ── adb ... ────────> universal adb shim ──> "held by session A" (refused)
 ```
 
-- **Lease**: an exclusive, temporary reservation for one AVD. It has an owner, a session, a
-  device serial and an expiry.
-- **Shim**: reads `OPENCODE_SESSION_ID`, adopts or acquires the session's lease, and delegates to
-  the banksman adb wrapper, which decides whether the call may run.
-- **Plugin**: rewrites Gradle device commands with `BANKSMAN_LEASE` and `ANDROID_SERIAL`, and
-  releases the lease on `session.idle` / `session.deleted` without stopping the AVD.
+- **Lease**: an exclusive, temporary reservation for one AVD (owner, agent, session, serial, expiry).
+- **Universal `adb` shim**: detects the active agent session, adopts or acquires a lease, and delegates to the droidlock `adb` wrapper. Outside an agent, it passes through unchanged.
+- **Plugins & hooks**: rewrite Gradle / Maestro / Flutter device commands with `DROIDLOCK_LEASE` and `ANDROID_SERIAL`, block `adb emu kill` / `adb kill-server` / `droidlock admin`, and release the lease on idle/stop without stopping the AVD.
 
 ## Limits
 
-This is a guardrail, not a sandbox: absolute-path adb, Android Studio's own deploy and tools that
-talk to the adb server directly bypass it. See [docs/limits.md](docs/limits.md).
+This is a guardrail, not a sandbox: absolute-path `adb`, Android Studio's own deploy, and tools that talk to the `adb` server directly bypass it. See [docs/limits.md](docs/limits.md).
 
 ## Documentation
 
-- [docs/install.md](docs/install.md) — every option, the manual path, upgrades and uninstall.
-- [docs/troubleshooting.md](docs/troubleshooting.md) — “held by”, plugin, Gradle and lease issues.
-- [docs/architecture.md](docs/architecture.md) — components, request flows and state.
-- [docs/opencode.md](docs/opencode.md) — what the fork changes in banksman.
+- [docs/agents.md](docs/agents.md) — supported agents matrix, paths, and per-agent behavior.
+- [docs/install.md](docs/install.md) — options, manual setup, upgrades, and uninstall.
+- [docs/troubleshooting.md](docs/troubleshooting.md) — “held by”, plugin, Gradle, and lease issues.
+- [docs/architecture.md](docs/architecture.md) — components, request flows, and state.
+- [docs/opencode.md](docs/opencode.md) — OpenCode-specific details.
 - [docs/limits.md](docs/limits.md) — what the guard does not cover.
 
 ## Upstream and license
 
 - Upstream: [Twinsen81/banksman](https://github.com/Twinsen81/banksman) (Apache-2.0).
-- The OpenCode session support, the shim, the plugin and this installer live in this repository.
-
-This distribution is licensed under the **Apache License 2.0**. See [LICENSE](LICENSE),
-[NOTICE](NOTICE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- `droidlock` is licensed under the **Apache License 2.0**. See [LICENSE](LICENSE), [NOTICE](NOTICE), and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ---
 
 ## Resumen en español
 
-`banksman-opencode` es una integración **no oficial** de banksman para OpenCode. Un AVD pertenece
-a una sesión cada vez; las demás esperan o reciben un rechazo claro.
+`droidlock` es una distribución multi-agente **no oficial** basada en [banksman](https://github.com/Twinsen81/banksman) (Apache-2.0). Garantiza un emulador Android exclusivo por sesión de agente sin que varios agentes peleen por `adb` o Gradle.
 
 ```sh
-./install.sh --dry-run    # ver el plan
-./install.sh              # instalar
-banksman admin discover --all --yes
-banksman admin doctor
+./install.sh              # selector interactivo de agentes detectados
+./install.sh --yes        # instalar automáticamente para los agentes detectados
+droidlock admin discover --all --yes
+droidlock admin doctor
 ```
 
-El instalador escribe el shim de `adb`, el guard de Gradle, la configuración de ejemplo y el
-plugin, e imprime la línea que hay que añadir a `opencode.jsonc`. Es un guardrail, no un sandbox:
-las rutas absolutas de `adb` y Android Studio se lo saltan. Licencia Apache-2.0, con atribución a
-banksman. No es un proyecto oficial.
+Soporta **Claude Code, Cursor, Codex CLI, OpenCode, Hermes Agent, Gemini CLI, Antigravity, Kiro, VS Code (Copilot Chat), GitHub Copilot CLI, JetBrains IDEs y Pi**. Es un guardrail, no un sandbox. Licencia Apache-2.0 con atribución a `Twinsen81/banksman`.

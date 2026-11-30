@@ -1,7 +1,7 @@
 import pytest
 
-from banksman import assign as assign_module
-from banksman.assign import Option, Part, Pick, TooComplex, assign
+from droidlock import assign as assign_module
+from droidlock.assign import Option, Part, Pick, TooComplex, assign
 
 
 def part(*options, accounts=0):

@@ -5,11 +5,11 @@ from dataclasses import replace
 import pytest
 from helpers import FakeSystem
 
-from banksman import fencing
-from banksman.errors import BanksmanError
-from banksman.fencing import Refused
-from banksman.lease import READY, Lease, User
-from banksman.system import Process
+from droidlock import fencing
+from droidlock.errors import DroidlockError
+from droidlock.fencing import Refused
+from droidlock.lease import READY, Lease, User
+from droidlock.system import Process
 
 # A process tree like the ones that agent apps have (parent, process group):
 #   100 the app      (100)
@@ -108,7 +108,7 @@ def test_a_group_that_does_not_exist_is_refused():
 
 
 def test_a_process_that_does_not_run_cannot_register():
-    with pytest.raises(BanksmanError, match="not running"):
+    with pytest.raises(DroidlockError, match="not running"):
         fencing.register(table(), LEASE, 999, None)
 
 
@@ -167,11 +167,11 @@ def test_a_script_that_the_owner_did_not_start_is_not_signalled():
 
 
 def test_the_reaper_and_the_processes_above_it_are_never_signalled():
-    # The script runs `banksman check`, which reaps.
+    # The script runs `droidlock check`, which reaps.
     tree = table()
     tree[os.getpid()] = Process(os.getpid(), 201, 200, "start-self")
     assert targets(tree) == [(300, True)]
-    # The work runs banksman: its group holds the reaper.
+    # The work runs droidlock: its group holds the reaper.
     tree[os.getpid()] = Process(os.getpid(), 301, 300, "start-self")
     assert targets(tree) == []
 

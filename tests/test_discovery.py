@@ -3,10 +3,10 @@ import json
 import pytest
 from helpers import hook
 
-from banksman import android, discovery
-from banksman.config import Config, Kind
-from banksman.discovery import MAX_NOTE_LENGTH, Found, Instance, parse, serial_now, serials_seen
-from banksman.lease import SerialSeen
+from droidlock import android, discovery
+from droidlock.config import Config, Kind
+from droidlock.discovery import MAX_NOTE_LENGTH, Found, Instance, parse, serial_now, serials_seen
+from droidlock.lease import SerialSeen
 
 
 def document(*instances, notes=None):
@@ -57,14 +57,14 @@ def test_the_kind_fact_is_always_the_kind():
     assert instance.facts["kind"] == "device"
 
 
-def test_a_hook_cannot_set_the_attributes_that_banksman_sets():
+def test_a_hook_cannot_set_the_attributes_that_droidlock_sets():
     facts = {"account": True, "tag": "lab", "paid": False, "form": "phone"}
     found = parse("device", document({"name": "a", "facts": facts}), paid=True)
     assert found.instances[0].facts == {"form": "phone", "kind": "device", "paid": True}
     assert found.notes == (
-        "a: banksman sets the fact account itself, so it is left out",
-        "a: banksman sets the fact tag itself, so it is left out",
-        "a: banksman sets the fact paid itself, so it is left out",
+        "a: droidlock sets the fact account itself, so it is left out",
+        "a: droidlock sets the fact tag itself, so it is left out",
+        "a: droidlock sets the fact paid itself, so it is left out",
     )
 
 
@@ -139,7 +139,7 @@ def test_notes_are_made_safe():
 def test_a_discover_hook_prints_the_document():
     code = (
         "import json, os\n"
-        "name = os.environ['BANKSMAN_KIND'] + '-1'\n"
+        "name = os.environ['DROIDLOCK_KIND'] + '-1'\n"
         "print(json.dumps({'schema': 1, 'instances': [{'name': name}]}))\n"
     )
     found = discovery.discover(Kind("lab", discover=tuple(hook(code))), Config())

@@ -24,20 +24,20 @@ Without a checkout:
 curl -fsSL https://raw.githubusercontent.com/arodriguezvaz/banksman-opencode/main/install.sh | sh
 ```
 
-`install.sh` downloads the source to `~/.local/share/banksman-opencode` when it does not run from
-a checkout, links `~/.local/bin/banksman`, and runs `banksman admin install-opencode`. Pin a
-release with `BANKSMAN_REF=v0.2.0`; change the install directory with `BANKSMAN_HOME`.
+`install.sh` downloads the source to `~/.local/share/droidlock-opencode` when it does not run from
+a checkout, links `~/.local/bin/droidlock`, and runs `droidlock admin install-opencode`. Pin a
+release with `DROIDLOCK_REF=v0.2.0`; change the install directory with `DROIDLOCK_HOME`.
 
 The command writes:
 
 | File | Content |
 |---|---|
-| `~/.local/share/banksman/bin/adb` | banksman's adb wrapper: the guard |
+| `~/.local/share/droidlock/bin/adb` | droidlock's adb wrapper: the guard |
 | `~/.local/bin/adb` | the OpenCode shim, which acquires the session's lease first |
-| `~/.gradle/init.d/banksman-gradle-guard.gradle` | Gradle init script |
-| `~/.gradle/banksman/gradle-guard.gradle` | the part that checks the device tasks |
-| `~/.config/banksman/config.toml` | the example configuration, only when it does not exist |
-| `~/.config/opencode/plugins/banksman-opencode/` | the plugin (`index.ts`, `package.json`) |
+| `~/.gradle/init.d/droidlock-gradle-guard.gradle` | Gradle init script |
+| `~/.gradle/droidlock/gradle-guard.gradle` | the part that checks the device tasks |
+| `~/.config/droidlock/config.toml` | the example configuration, only when it does not exist |
+| `~/.config/opencode/plugins/droidlock-opencode/` | the plugin (`index.ts`, `package.json`) |
 
 Every file is compared first: an identical file is left alone, a different file is replaced with a
 backup beside it (`*.bak-YYYYmmdd-HHMMSS`), and the configuration is never replaced unless you
@@ -61,11 +61,11 @@ pass `--overwrite-config`.
 | `--discover` | allow every discovered instance and account (`admin discover --all --yes`) |
 | `--uninstall` | remove the files that the installer writes; keep config, inventory and leases |
 
-The installer finishes with `banksman admin doctor`, so its output already says what is missing.
+The installer finishes with `droidlock admin doctor`, so its output already says what is missing.
 
 ## OpenCode configuration
 
-OpenCode discovers the plugin directory `~/.config/opencode/plugins/banksman-opencode` on its own.
+OpenCode discovers the plugin directory `~/.config/opencode/plugins/droidlock-opencode` on its own.
 Adding it to `opencode.jsonc` is optional; it pins the plugin explicitly. The installer prints the
 line. With `--write-config` it inserts it into the first existing `~/.config/opencode/opencode.jsonc`
 or `opencode.json`, keeps a backup, and leaves the file untouched when it cannot do so safely.
@@ -73,7 +73,7 @@ or `opencode.json`, keeps a backup, and leaves the file untouched when it cannot
 ```jsonc
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugins": ["/home/you/.config/opencode/plugins/banksman-opencode"],
+  "plugins": ["/home/you/.config/opencode/plugins/droidlock-opencode"],
 }
 ```
 
@@ -94,24 +94,24 @@ Keep operator commands and raw adb paths away from agents. Add rules like these 
     { "action": "shell", "resource": "/usr/bin/adb*", "effect": "deny" },
     { "action": "shell", "resource": "*adb*emu kill*", "effect": "deny" },
     { "action": "shell", "resource": "*adb kill-server*", "effect": "deny" },
-    { "action": "shell", "resource": "*banksman admin*", "effect": "deny" },
-    { "action": "shell", "resource": "*banksman release --all*", "effect": "deny" },
-    { "action": "shell", "resource": "*banksman release --force*", "effect": "deny" }
+    { "action": "shell", "resource": "*droidlock admin*", "effect": "deny" },
+    { "action": "shell", "resource": "*droidlock release --all*", "effect": "deny" },
+    { "action": "shell", "resource": "*droidlock release --force*", "effect": "deny" }
   ],
 }
 ```
 
-`banksman admin` is operator-only: run it from a normal terminal, not from an agent session.
+`droidlock admin` is operator-only: run it from a normal terminal, not from an agent session.
 
 ## Discover and verify
 
 ```sh
-banksman admin discover --all --yes    # or: ./install.sh --yes --discover
-banksman admin doctor
-banksman status
+droidlock admin discover --all --yes    # or: ./install.sh --yes --discover
+droidlock admin doctor
+droidlock status
 ```
 
-`admin discover` writes the allowlist of AVDs to `~/.config/banksman/inventory.toml`. It is a human
+`admin discover` writes the allowlist of AVDs to `~/.config/droidlock/inventory.toml`. It is a human
 gate, not a cache: a new AVD is not offered until discovery runs again.
 
 The example configuration allows every AVD present at discovery time, grants AVDs that Android
@@ -137,22 +137,22 @@ strict = true
 ```sh
 git pull                # or re-run install.sh, which refreshes the copy
 ./install.sh --yes
-banksman admin doctor
+droidlock admin doctor
 ```
 
-The installer replaces the files that this banksman writes and keeps a backup of each one that
+The installer replaces the files that this droidlock writes and keeps a backup of each one that
 changed. The doctor names every saved copy that belongs to another version.
 
 ## Uninstall
 
 ```sh
-banksman admin install-opencode --uninstall
+droidlock admin install-opencode --uninstall
 ```
 
 This removes the adb shim, the wrapper, the Gradle guard and the plugin. It keeps the
-configuration, the inventory and the leases; release the leases first with `banksman release
---all`, and remove `~/.config/banksman` by hand when it is no longer needed. Remove the plugin
-entry from `opencode.jsonc`, and delete the `~/.local/bin/banksman` symlink if you installed it
+configuration, the inventory and the leases; release the leases first with `droidlock release
+--all`, and remove `~/.config/droidlock` by hand when it is no longer needed. Remove the plugin
+entry from `opencode.jsonc`, and delete the `~/.local/bin/droidlock` symlink if you installed it
 with `install.sh`.
 
 ## Manual path
@@ -160,12 +160,12 @@ with `install.sh`.
 Every piece has a command of its own, which the installer uses:
 
 ```sh
-banksman admin adb-shim        # print the guard wrapper
-banksman admin gradle-guard    # print the Gradle init script
-banksman admin gradle-guard --part
-banksman admin doctor          # check what is saved
+droidlock admin adb-shim        # print the guard wrapper
+droidlock admin gradle-guard    # print the Gradle init script
+droidlock admin gradle-guard --part
+droidlock admin doctor          # check what is saved
 ```
 
-The OpenCode shim and the plugin are files of the package (`src/banksman/opencode-adb-shim.py`,
-`src/banksman/opencode-plugin.ts`, `src/banksman/opencode-plugin.json`), so the installer is the
+The OpenCode shim and the plugin are files of the package (`src/droidlock/opencode-adb-shim.py`,
+`src/droidlock/opencode-plugin.ts`, `src/droidlock/opencode-plugin.json`), so the installer is the
 supported way to save a copy that `doctor` can check.

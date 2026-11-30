@@ -11,14 +11,14 @@ import pytest
 import shapes
 from helpers import age_lease, hook, work_in, write_config
 
-from banksman import cli, hooks, trace
-from banksman.trace import TRACE_SCHEMA
-from banksman.cli import main
-from banksman.config import ConfigError, load_config
-from banksman.inventory import Decisions, Inventory, save_inventory
-from banksman.lease import Holder
-from banksman.store import Store
-from banksman.system import Machine
+from droidlock import cli, hooks, trace
+from droidlock.trace import TRACE_SCHEMA
+from droidlock.cli import main
+from droidlock.config import ConfigError, load_config
+from droidlock.inventory import Decisions, Inventory, save_inventory
+from droidlock.lease import Holder
+from droidlock.store import Store
+from droidlock.system import Machine
 
 TRACE_ON = "[log]\ntrace = true\n"
 NO_AGENTS = "[holder]\nagents = []\n"
@@ -96,7 +96,7 @@ def test_a_failed_command_records_its_status_and_standard_error(config_path, tra
     failed, usage = traced(trace_path)
     assert failed["status"] == 1
     assert failed["stderr"] == [
-        "banksman: release needs --lease, the id of the lease, --holding, its label, or --all"
+        "droidlock: release needs --lease, the id of the lease, --holding, its label, or --all"
     ]
     assert usage["status"] == 2
     assert usage["stderr"][-1].endswith("unrecognized arguments: --no-such-option")
@@ -342,7 +342,7 @@ def test_a_trace_that_cannot_be_written_changes_nothing(config_path, trace_path,
     assert main(["acquire", "--where", "kind=build"]) == 0
     err = capsys.readouterr().err
     assert err.count("this command is not in the trace") == 1
-    assert err.startswith("banksman: warning: this command is not in the trace: cannot open")
+    assert err.startswith("droidlock: warning: this command is not in the trace: cannot open")
 
 
 def test_a_trace_that_others_can_write_is_not_used(config_path, trace_path, capsys):

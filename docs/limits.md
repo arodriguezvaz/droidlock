@@ -1,6 +1,6 @@
 # Limits
 
-`banksman-opencode` coordinates agents that go through its configured paths. It is not a
+`droidlock-opencode` coordinates agents that go through its configured paths. It is not a
 security boundary and it does not make an emulator multi-user.
 
 ## The guard is a guardrail, not a sandbox
@@ -20,20 +20,20 @@ need a hard boundary, run agents under a separate user account or use a port-lev
 
 The shim can adopt an AVD that Android Studio started (`unmanaged = "grant"`), but Android Studio
 does not respect the lease. If you use the same AVD in Studio while an agent holds it, you can
-still interfere. Use a separate AVD for the human, or wait for `banksman status` to show it free.
+still interfere. Use a separate AVD for the human, or wait for `droidlock status` to show it free.
 If you need Studio itself to be gated, use a port-level broker such as AdbHarbor; it replaces the
 PATH/path-based guard with a broker on port 5037.
 
 ## Multiple instances of one AVD
 
-An AVD launched as several emulators with `-read-only` has no single serial that banksman can
+An AVD launched as several emulators with `-read-only` has no single serial that droidlock can
 assign to a lease. Use separate AVDs for parallel work; `Medium_Phone` and `Pixel_8` are different
 resources, two read-only copies of `Medium_Phone` are not.
 
 ## New AVDs
 
-`banksman admin discover` writes an allowlist. A new AVD in Android Studio is not offered until
-you run `banksman admin discover --all --yes` again. This is deliberate: discovery is a human
+`droidlock admin discover` writes an allowlist. A new AVD in Android Studio is not offered until
+you run `droidlock admin discover --all --yes` again. This is deliberate: discovery is a human
 gate, not an auto-widening policy. A systemd timer or a shell alias can run it periodically if
 you create AVDs often.
 
@@ -41,7 +41,7 @@ you create AVDs often.
 
 A lease is released on `session.idle`/`session.deleted` by the plugin, or expires after the idle
 timeout (20 minutes by default) or the hard cap (3 hours). If the plugin is disabled, a lease can
-hold an AVD until the timeout or until you run `banksman release --lease <id>`.
+hold an AVD until the timeout or until you run `droidlock release --lease <id>`.
 
 ## Plugin loading
 
@@ -52,18 +52,18 @@ plugin, so `adb` stays gated. If Gradle automation stops working, restart OpenCo
 opencode service restart
 ```
 
-Then check `banksman status` and `banksman admin doctor`.
+Then check `droidlock status` and `droidlock admin doctor`.
 
 ## Beta upstream
 
-This distribution is based on banksman 0.2.0, which is beta. Until 1.0.0, commands and file
+This distribution is based on droidlock 0.2.0, which is beta. Until 1.0.0, commands and file
 formats can change between minor versions. Pin the version you install and re-run
-`banksman admin doctor` after an upgrade; the doctor names the generated files to save again.
+`droidlock admin doctor` after an upgrade; the doctor names the generated files to save again.
 
 ## Fail-open
 
 The guard fails open when it cannot decide, because a guard that blocks every device is worse
-than a short time without protection. If banksman cannot start, the adb wrapper runs the saved
+than a short time without protection. If droidlock cannot start, the adb wrapper runs the saved
 adb and says the call is not checked. The Gradle guard behaves the same way.
 
 ## Secrets and personal data

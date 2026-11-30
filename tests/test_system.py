@@ -7,8 +7,8 @@ import time
 import pytest
 from helpers import sleep_as
 
-from banksman import system
-from banksman.system import Machine, MachineError, Process, started_no_later
+from droidlock import system
+from droidlock.system import Machine, MachineError, Process, started_no_later
 
 # These tests read the real machine: its boot id, its clock, and processes that the tests
 # start themselves. They change nothing.
@@ -71,7 +71,7 @@ def test_no_pids_need_no_process_list():
     assert Machine().running([]) == {}
 
 
-def test_a_process_list_without_banksman_itself_is_an_error(monkeypatch):
+def test_a_process_list_without_droidlock_itself_is_an_error(monkeypatch):
     # For example inside an agent's sandbox: every owner would look ended.
     monkeypatch.setattr(system, "_running_from_ps", lambda pids: {})
     monkeypatch.setattr(system, "_running_from_proc", lambda pids: {})
@@ -190,7 +190,7 @@ def test_a_zombie_is_not_in_the_process_table():
         child.wait()
 
 
-def test_a_process_table_without_banksman_itself_is_an_error(monkeypatch):
+def test_a_process_table_without_droidlock_itself_is_an_error(monkeypatch):
     monkeypatch.setattr(system, "_table_from_ps", lambda: {})
     monkeypatch.setattr(system, "_table_from_proc", lambda: {})
     with pytest.raises(MachineError, match="outside the sandbox"):
@@ -198,7 +198,7 @@ def test_a_process_table_without_banksman_itself_is_an_error(monkeypatch):
 
 
 @pytest.mark.parametrize("pid", [-1, 0, 1])
-def test_banksman_never_signals_the_special_process_ids(pid):
+def test_droidlock_never_signals_the_special_process_ids(pid):
     # Signal 0 only checks; it would change nothing even if the guard failed.
     for send in (Machine().signal, Machine().signal_group):
         with pytest.raises(ValueError, match="never signals"):
@@ -273,13 +273,13 @@ def test_the_arguments_of_procargs2():
 
 
 def test_the_environment_of_a_process_of_the_same_user():
-    env = {**os.environ, "BANKSMAN_TEST_VALUE": "two words", "BANKSMAN_TEST_EMPTY": ""}
+    env = {**os.environ, "DROIDLOCK_TEST_VALUE": "two words", "DROIDLOCK_TEST_EMPTY": ""}
     with running_child(env=env) as child:
         try:
             environment = Machine().environment(child.pid)
             assert environment is not None
-            assert environment["BANKSMAN_TEST_VALUE"] == "two words"
-            assert environment["BANKSMAN_TEST_EMPTY"] == ""
+            assert environment["DROIDLOCK_TEST_VALUE"] == "two words"
+            assert environment["DROIDLOCK_TEST_EMPTY"] == ""
         finally:
             child.kill()
 

@@ -10,11 +10,11 @@ import sys
 from dataclasses import replace
 from pathlib import Path
 
-import banksman
-from banksman.system import Machine, Process
+import droidlock
+from droidlock.system import Machine, Process
 
-# The source directory, for tests that run banksman in a child process.
-SRC = str(Path(banksman.__file__).resolve().parents[1])
+# The source directory, for tests that run droidlock in a child process.
+SRC = str(Path(droidlock.__file__).resolve().parents[1])
 
 
 class FakeSystem:
@@ -35,7 +35,7 @@ class FakeSystem:
         self.programs: dict[int, str] = {}
         self.arguments: dict[int, tuple[str, ...]] = {}
         self.environments: dict[int, dict[str, str]] = {}
-        # The processes whose environment banksman read, in order.
+        # The processes whose environment droidlock read, in order.
         self.environments_read: list[int] = []
         self.ignores: dict[int, set[int]] = {}
         self.signals: list[tuple[str, int, int]] = []
@@ -138,7 +138,7 @@ def sleep_as(program: Path, seconds: int) -> subprocess.Popen:
 
 
 def write_config(path: Path, text: str) -> Path:
-    """Write a configuration file that banksman accepts, whatever the umask is."""
+    """Write a configuration file that droidlock accepts, whatever the umask is."""
     path.write_text(text)
     path.chmod(0o600)
     return path
@@ -156,7 +156,7 @@ def work_in(monkeypatch, path: Path) -> None:
 
 
 def edit_lease(state_dir: Path, resource: str, change) -> None:
-    """Change a lease file in place, as a crash or another banksman could leave it."""
+    """Change a lease file in place, as a crash or another droidlock could leave it."""
     path = state_dir / f"{resource}.json"
     data = json.loads(path.read_text())
     change(data)
@@ -182,10 +182,10 @@ def age_lease(state_dir: Path, resource: str, seconds: float) -> None:
 
 
 def reap_in_child(state_dir: Path) -> list:
-    """Run `banksman reap --json` in its own process and return what it reaped."""
+    """Run `droidlock reap --json` in its own process and return what it reaped."""
     result = subprocess.run(
-        [sys.executable, "-m", "banksman", "reap", "--json"],
-        env={**os.environ, "BANKSMAN_STATE_DIR": str(state_dir), "PYTHONPATH": SRC},
+        [sys.executable, "-m", "droidlock", "reap", "--json"],
+        env={**os.environ, "DROIDLOCK_STATE_DIR": str(state_dir), "PYTHONPATH": SRC},
         capture_output=True,
         text=True,
         check=True,
@@ -195,7 +195,7 @@ def reap_in_child(state_dir: Path) -> list:
 
 
 def table_rows(text: str) -> list[dict[str, str]]:
-    """Return the rows of a table that banksman printed, by the names in its header.
+    """Return the rows of a table that droidlock printed, by the names in its header.
 
     Every column starts where its name starts in the header, so a cell can have spaces.
     """
@@ -239,7 +239,7 @@ with open(os.path.join(here, "calls"), "a") as calls:
 with open(os.path.join(here, "environments"), "a") as environments:
     environments.write(json.dumps({key: os.environ.get(key) for key in (
         "ANDROID_HOME", "ANDROID_SDK_ROOT", "ANDROID_AVD_HOME", "ANDROID_SERIAL",
-        "BANKSMAN_LEASE")}) + "\\n")
+        "DROIDLOCK_LEASE")}) + "\\n")
 with open(os.path.join(here, "pids"), "a") as pids:
     pids.write(f"{os.getpid()}\\n")
 behavior = json.load(open(os.path.join(here, "behavior.json")))
@@ -383,7 +383,7 @@ class FakeSdk:
         return [int(line) for line in path.read_text().splitlines()] if path.exists() else []
 
     def start_emulator(self, avd: str, port: int, **behavior) -> subprocess.Popen:
-        """Start a fake emulator as a person or a project script does, outside banksman."""
+        """Start a fake emulator as a person or a project script does, outside droidlock."""
         if behavior:
             self.emulator_behaves(**behavior)
         return subprocess.Popen(
@@ -415,7 +415,7 @@ class FakeSdk:
 
     def stop_emulators(self) -> None:
         """End the fake emulators of this SDK that still run: the test started them, also
-        through banksman."""
+        through droidlock."""
         fake = str(self.sdk / "emulator" / "emulator")
         for pid, process in Machine().commands().items():
             if fake in process.arguments:

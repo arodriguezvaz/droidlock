@@ -5,13 +5,13 @@ import os
 import pytest
 from helpers import FakeSystem
 
-from banksman.config import HolderRules, load_config
-from banksman.console import holder_label
-from banksman.guard import check, check_gradle, events
-from banksman.history import REFUSED
-from banksman.identity import find_holder
-from banksman.lease import Holder, SerialSeen, Session
-from banksman.store import Store
+from droidlock.config import HolderRules, load_config
+from droidlock.console import holder_label
+from droidlock.guard import check, check_gradle, events
+from droidlock.history import REFUSED
+from droidlock.identity import find_holder
+from droidlock.lease import Holder, SerialSeen, Session
+from droidlock.store import Store
 
 OWNER_A = "/work/tree-a"
 OWNER_B = "/work/tree-b"

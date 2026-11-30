@@ -14,12 +14,12 @@ from pathlib import Path
 import pytest
 from helpers import NOT_ENDED, SRC, age_lease, drain, edit_lease, reap_in_child
 
-from banksman import LEASE_SCHEMA
-from banksman.errors import BanksmanError
-from banksman.fencing import Refused
-from banksman.history import ACQUIRE, QUARANTINE, REAP
-from banksman.history import RELEASE as RELEASE_EVENT
-from banksman.lease import (
+from droidlock import LEASE_SCHEMA
+from droidlock.errors import DroidlockError
+from droidlock.fencing import Refused
+from droidlock.history import ACQUIRE, QUARANTINE, REAP
+from droidlock.history import RELEASE as RELEASE_EVENT
+from droidlock.lease import (
     ACQUIRE_GONE,
     BOOT_TIMEOUT,
     BOOTING,
@@ -38,7 +38,7 @@ from banksman.lease import (
     SerialSeen,
     Timeouts,
 )
-from banksman.store import (
+from droidlock.store import (
     RELEASED,
     Busy,
     Choice,
@@ -57,7 +57,7 @@ from banksman.store import (
     default_state_dir,
     peek,
 )
-from banksman.system import Machine
+from droidlock.system import Machine
 
 OWNER = "/work/tree-a"
 OTHER = "/work/tree-b"
@@ -82,9 +82,9 @@ def grant_one(store, choices, holder, **options):
 
 
 def test_the_state_directory_does_not_depend_on_tmpdir(monkeypatch):
-    monkeypatch.delenv("BANKSMAN_STATE_DIR")
+    monkeypatch.delenv("DROIDLOCK_STATE_DIR")
     monkeypatch.setenv("TMPDIR", "/somewhere/else")
-    assert str(default_state_dir()) == f"/tmp/banksman-{os.geteuid()}"
+    assert str(default_state_dir()) == f"/tmp/droidlock-{os.geteuid()}"
 
 
 def test_the_state_directory_is_private(store, state_dir):
@@ -202,8 +202,8 @@ def test_touch_records_the_new_process_of_a_restarted_owner(store, system):
 
 
 def test_a_lease_keeps_an_owner_process_that_started_the_caller(store, system):
-    # banksman run (100) took the lease for its command, and a script that it runs keeps the
-    # lease; the agent of the script (200) runs longer than banksman run.
+    # droidlock run (100) took the lease for its command, and a script that it runs keeps the
+    # lease; the agent of the script (200) runs longer than droidlock run.
     system.processes = {100: "start-100", 200: "start-200"}
     system.parents[100] = 200
     system.parents[os.getpid()] = 100
@@ -223,17 +223,17 @@ def test_a_lease_keeps_an_owner_process_that_started_the_caller(store, system):
 def test_a_script_that_left_the_tree_of_the_run_keeps_the_owner_by_the_lease_id(
     store, system, monkeypatch
 ):
-    # The init process adopted a script of banksman run (100), and its agent (200) comes from
+    # The init process adopted a script of droidlock run (100), and its agent (200) comes from
     # the pid variable of the agent. The script still has the lease id that the run gave it.
     system.processes = {100: "start-100", 200: "start-200"}
     system.parents[100] = 200
     first = store.acquire("phone-1", "device", Holder(OWNER, owner_pid=100))
-    monkeypatch.setenv("BANKSMAN_LEASE", first.lease_id)
+    monkeypatch.setenv("DROIDLOCK_LEASE", first.lease_id)
     lease = store.touch("phone-1", first.lease_id, owner_pid=200)
     assert lease.owner_pid == 100
     # A lease id of another holding proves nothing.
     other = store.acquire("phone-2", "device", Holder(OWNER, owner_pid=100))
-    monkeypatch.setenv("BANKSMAN_LEASE", other.lease_id)
+    monkeypatch.setenv("DROIDLOCK_LEASE", other.lease_id)
     assert store.touch("phone-1", first.lease_id, owner_pid=200).owner_pid == 200
 
 
@@ -412,7 +412,7 @@ def test_a_reset_that_ended_does_not_hold_a_released_lease(store, system, state_
 
 def test_force_release_waits_for_a_reset_that_runs(store, system, state_dir):
     reset_by_another_process(store, system, state_dir)
-    with pytest.raises(BanksmanError, match="process 4242 takes emu-1 back or resets it now"):
+    with pytest.raises(DroidlockError, match="process 4242 takes emu-1 back or resets it now"):
         store.force_release("emu-1")
 
 
@@ -473,13 +473,13 @@ def test_release_all_drains_a_lease_whose_scripts_still_run(store, system):
 
 
 def test_a_holder_that_is_not_valid_gets_no_lease(store, state_dir):
-    with pytest.raises(BanksmanError, match="purpose"):
+    with pytest.raises(DroidlockError, match="purpose"):
         store.acquire("phone-1", "device", Holder(OWNER, purpose="verify\x1b[2J"))
     assert not (state_dir / "phone-1.json").exists()
 
 
 def test_the_owner_process_must_run(store):
-    with pytest.raises(BanksmanError, match="not running"):
+    with pytest.raises(DroidlockError, match="not running"):
         store.acquire("phone-1", "device", Holder(OWNER, owner_pid=4242))
 
 
@@ -500,7 +500,7 @@ def test_release_frees_the_resource(store, state_dir):
 
 
 def test_names_that_are_not_valid_are_refused(store):
-    with pytest.raises(BanksmanError, match="resource name"):
+    with pytest.raises(DroidlockError, match="resource name"):
         store.acquire("../phone-1", "device", Holder(OWNER))
 
 
@@ -754,7 +754,7 @@ def test_an_unreadable_lease_file_keeps_only_its_resource_out_of_use(store, stat
         store.acquire("phone-1", "device", Holder(OTHER))
 
 
-def test_a_lease_file_from_a_newer_banksman_stops_every_command(store, state_dir):
+def test_a_lease_file_from_a_newer_droidlock_stops_every_command(store, state_dir):
     store.acquire("phone-1", "device", Holder(OWNER))
     edit_lease(state_dir, "phone-1", lambda data: data.update(schema=LEASE_SCHEMA + 1))
     for call in (store.snapshot, store.reap):
@@ -821,7 +821,7 @@ def test_the_lock_is_taken_on_a_lock_file_that_was_created_again(store, state_di
 
     def flock_while_a_cleaner_runs(fd, operation):
         if not replaced and operation & fcntl.LOCK_EX:
-            # A cleaner of temporary files deletes the lock file, and another banksman
+            # A cleaner of temporary files deletes the lock file, and another droidlock
             # process creates it again.
             lock_file.unlink()
             lock_file.touch(mode=0o600)
@@ -843,9 +843,9 @@ def test_the_lock_is_taken_on_a_lock_file_that_was_created_again(store, state_di
 GRANT = """
 import sys, time
 from pathlib import Path
-from banksman.lease import Holder
-from banksman.store import Busy, Store
-from banksman.system import Machine
+from droidlock.lease import Holder
+from droidlock.store import Busy, Store
+from droidlock.system import Machine
 state_dir, go, owner = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
 while not go.exists():
     time.sleep(0.001)
@@ -1076,9 +1076,9 @@ def test_a_lease_of_a_request_that_is_reset_is_not_handed_on_while_its_acquire_r
 JOINT_GRANT = """
 import sys, time
 from pathlib import Path
-from banksman.lease import Holder
-from banksman.store import Choice, Need, Store
-from banksman.system import Machine
+from droidlock.lease import Holder
+from droidlock.store import Choice, Need, Store
+from droidlock.system import Machine
 state_dir, go, owner = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
 accounts = ("qa@example.test", "qb@example.test")
 phones = tuple(Choice(f"phone-{index}", "device", accounts=accounts) for index in range(4))
@@ -1206,9 +1206,9 @@ def test_enter_forgets_the_scripts_that_have_ended(store, system):
 
 def test_a_script_leaves_after_its_work_has_ended(store, system):
     lease = entered(store, system)
-    # The script runs banksman itself.
+    # The script runs droidlock itself.
     system.parents[os.getpid()] = 201
-    with pytest.raises(BanksmanError, match="process 300 of the script still runs"):
+    with pytest.raises(DroidlockError, match="process 300 of the script still runs"):
         store.leave("phone-1", lease.lease_id, 201)
     system.end(300, 301)
     store.leave("phone-1", lease.lease_id, 201)
@@ -1388,7 +1388,7 @@ def test_a_release_with_end_takes_the_instance_back_at_once(state_dir, system):
         # for the end.
         other = Store(state_dir, system)
         assert grant_one(other, [Choice("emu-1", "emulator")], Holder(OTHER)) is None
-        with pytest.raises(BanksmanError, match=f"process {os.getpid()} takes emu-1 back"):
+        with pytest.raises(DroidlockError, match=f"process {os.getpid()} takes emu-1 back"):
             other.force_release("emu-1")
         return None
 
@@ -1594,7 +1594,7 @@ def test_a_take_back_that_never_finishes_is_quarantined(state_dir, system):
 
 def test_force_release_waits_for_a_take_back_that_runs(state_dir, system):
     def take_back(lease):
-        with pytest.raises(BanksmanError, match=f"process {os.getpid()} takes phone-1 back"):
+        with pytest.raises(DroidlockError, match=f"process {os.getpid()} takes phone-1 back"):
             Store(state_dir, system).force_release("phone-1")
         return None
 
@@ -1776,11 +1776,11 @@ def test_a_record_of_ends_that_cannot_be_written_does_not_stop_the_release(
 
 
 def test_the_record_of_ends_is_kept_outside_the_state_directory(monkeypatch, tmp_path):
-    monkeypatch.delenv("BANKSMAN_ENDED")
+    monkeypatch.delenv("DROIDLOCK_ENDED")
     assert default_ended_path() == tmp_path / "state-ended.json"
-    monkeypatch.delenv("BANKSMAN_STATE_DIR")
+    monkeypatch.delenv("DROIDLOCK_STATE_DIR")
     home = pwd.getpwuid(os.geteuid()).pw_dir
-    assert default_ended_path() == Path(home) / ".local" / "state" / "banksman" / "ended.json"
+    assert default_ended_path() == Path(home) / ".local" / "state" / "droidlock" / "ended.json"
 
 
 # The last lease of each resource that a holder could use.
@@ -1968,7 +1968,7 @@ def test_the_reaper_ends_a_free_instance_under_a_lease_of_its_own(state_dir, sys
         # A request during the end waits, as for an instance in use.
         other = Store(state_dir, system)
         assert grant_one(other, [Choice("qa_phone", "emulator")], Holder(OTHER)) is None
-        with pytest.raises(BanksmanError, match=f"process {os.getpid()} takes qa_phone back"):
+        with pytest.raises(DroidlockError, match=f"process {os.getpid()} takes qa_phone back"):
             other.force_release("qa_phone")
         return None
 
@@ -1980,7 +1980,7 @@ def test_the_reaper_ends_a_free_instance_under_a_lease_of_its_own(state_dir, sys
     (lease,) = seen
     assert (lease.state, lease.owner, lease.owner_pid, lease.serial) == (
         DRAINING,
-        "banksman",
+        "droidlock",
         None,
         "serial-of-qa_phone",
     )
@@ -2182,7 +2182,7 @@ def test_force_release_removes_a_lease_file_that_cannot_be_read(store, state_dir
 
 
 def test_force_release_of_a_resource_without_a_lease_is_an_error(store):
-    with pytest.raises(BanksmanError, match="no lease"):
+    with pytest.raises(DroidlockError, match="no lease"):
         store.force_release("phone-1")
 
 
@@ -2195,7 +2195,7 @@ def test_a_resource_name_that_is_not_valid_is_refused_by_every_call(store):
         lambda: grant_one(store, [Choice("../phone-1", "device")], Holder(OWNER)),
     ]
     for call in calls:
-        with pytest.raises(BanksmanError, match="resource name"):
+        with pytest.raises(DroidlockError, match="resource name"):
             call()
 
 
@@ -2220,18 +2220,18 @@ def test_a_symbolic_link_as_quarantine_directory_is_refused(
 
 
 def test_a_state_directory_for_tests_keeps_its_own_quarantines(monkeypatch, tmp_path):
-    monkeypatch.delenv("BANKSMAN_QUARANTINE_DIR")
-    monkeypatch.setenv("BANKSMAN_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.delenv("DROIDLOCK_QUARANTINE_DIR")
+    monkeypatch.setenv("DROIDLOCK_STATE_DIR", str(tmp_path / "state"))
     assert default_quarantine_dir() == tmp_path / "state-quarantine"
 
 
 def test_the_quarantine_directory_does_not_depend_on_the_environment(monkeypatch):
-    monkeypatch.delenv("BANKSMAN_QUARANTINE_DIR")
-    monkeypatch.delenv("BANKSMAN_STATE_DIR")
+    monkeypatch.delenv("DROIDLOCK_QUARANTINE_DIR")
+    monkeypatch.delenv("DROIDLOCK_STATE_DIR")
     monkeypatch.setenv("HOME", "/somewhere/else")
     monkeypatch.setenv("XDG_STATE_HOME", "/somewhere/else/state")
     home = pwd.getpwuid(os.geteuid()).pw_dir
-    assert default_quarantine_dir() == Path(home) / ".local" / "state" / "banksman" / "quarantine"
+    assert default_quarantine_dir() == Path(home) / ".local" / "state" / "droidlock" / "quarantine"
 
 
 # The serial of an instance: only discovery sets it.

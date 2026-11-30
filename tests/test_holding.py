@@ -11,15 +11,15 @@ import time
 import pytest
 from helpers import SRC, age_lease, edit_lease, hook, table_rows, write_config
 
-from banksman import __version__, cli, console, hooks, identity
-from banksman.cli import main
-from banksman.config import parse_duration
-from banksman.errors import BanksmanError
-from banksman.history import GUARD, NOT_LEASED, OTHER_HOLDER, REFUSED, WARNED, Event, History
-from banksman.inventory import Decisions, Inventory, save_inventory
-from banksman.lease import Holder, Session, Timeouts
-from banksman.store import Choice, Need, NotHeld, Store
-from banksman.system import Machine
+from droidlock import __version__, cli, console, hooks, identity
+from droidlock.cli import main
+from droidlock.config import parse_duration
+from droidlock.errors import DroidlockError
+from droidlock.history import GUARD, NOT_LEASED, OTHER_HOLDER, REFUSED, WARNED, Event, History
+from droidlock.inventory import Decisions, Inventory, save_inventory
+from droidlock.lease import Holder, Session, Timeouts
+from droidlock.store import Choice, Need, NotHeld, Store
+from droidlock.system import Machine
 
 OWNER = "/work/tree-a"
 PRINT_ARGUMENT = "import sys; print(sys.argv[1])"
@@ -106,9 +106,9 @@ def test_a_label_of_a_holding_that_ended_starts_a_new_holding(store, agents):
 
 
 def test_a_label_needs_an_owner_process(store):
-    with pytest.raises(BanksmanError, match="a label needs an owner process"):
+    with pytest.raises(DroidlockError, match="a label needs an owner process"):
         grant(store, Holder(OWNER), "tests", "emu-1")
-    with pytest.raises(BanksmanError, match="not a valid label"):
+    with pytest.raises(DroidlockError, match="not a valid label"):
         grant(store, Holder(OWNER, owner_pid=os.getpid()), "two words", "emu-1")
 
 
@@ -129,7 +129,7 @@ def test_two_holdings_with_one_label_are_refused_instead_of_chosen(store, agents
     earlier = grant(store, Holder(OWNER, owner_pid=101), "tests", "emu-1")["emu-1"].lease
     grant(store, Holder(OWNER, owner_pid=102), "tests", "emu-2")
     store.touch_holding(earlier.lease_id, 102)
-    with pytest.raises(BanksmanError, match="process 102 has 2 holdings with the label tests"):
+    with pytest.raises(DroidlockError, match="process 102 has 2 holdings with the label tests"):
         store.labelled(102, "tests")
 
 
@@ -204,7 +204,7 @@ def test_only_the_same_session_of_the_same_agent_continues_a_holding(
 def test_a_lease_of_the_session_whose_owner_process_runs_stays_with_that_process(
     store, system, agents
 ):
-    # Such as the lease of banksman run --where, or of a build that names its own process: the
+    # Such as the lease of droidlock run --where, or of a build that names its own process: the
     # lease records the session of the agent, and it ends with its own owner process.
     grant(store, in_session(101), "tests", "emu-1")
     assert store.labelled(102, "tests", SESSION) == {}
@@ -347,7 +347,7 @@ def test_touch_and_release_take_a_label(capsys, config_path, state_dir):
     # The holding has ended, so a script that still names it has lost its lease.
     assert main(["touch", "--holding", "tests", *ME]) == 3
     assert capsys.readouterr().err == (
-        f"banksman: the lease is lost: process {os.getpid()} has no held holding with the label"
+        f"droidlock: the lease is lost: process {os.getpid()} has no held holding with the label"
         " tests\n"
     )
 
@@ -446,7 +446,7 @@ def test_a_new_agent_process_of_the_session_takes_its_holding_over(
         assert [(row["LABEL"], row["RESOURCE"]) for row in table_rows(shown)] == [
             ("tests", "qa_phone")
         ]
-        # banksman does not know the session of a process that the caller names.
+        # droidlock does not know the session of a process that the caller names.
         assert held_text(capsys, "--owner-pid", str(now.pid))[0] == (
             f"Process {now.pid} holds no lease."
         )
@@ -583,7 +583,7 @@ def test_held_shows_the_adb_calls_of_its_agent_process_that_the_guard_refused(
         ("claude", [], ["emulator-5556", "emulator-5558"]),
         # An agent without a session.
         ("codex", [], ["emulator-5558"]),
-        # A process that the caller names: banksman does not know its session.
+        # A process that the caller names: droidlock does not know its session.
         ("claude", ME, ["emulator-5554", "emulator-5556", "emulator-5558"]),
     ],
 )
@@ -625,7 +625,7 @@ def test_status_of_an_agent_points_to_held_for_its_refused_calls(
     assert main(["status"]) == 0
     assert capsys.readouterr().out.splitlines()[-1] == (
         "note: the adb guard refused or warned about adb calls of your agent process in the last"
-        " 15 minutes: banksman held shows them"
+        " 15 minutes: droidlock held shows them"
     )
     assert main(["status", "--json"]) == 0
     assert "adb guard" not in capsys.readouterr().out
@@ -648,7 +648,7 @@ def test_status_shows_the_label_only_with_verbose(capsys, config_path):
 
 def run_in_child(*arguments):
     return subprocess.run(
-        [sys.executable, "-m", "banksman", "run", *arguments],
+        [sys.executable, "-m", "droidlock", "run", *arguments],
         env={**os.environ, "PYTHONPATH": SRC},
         capture_output=True,
         text=True,
@@ -656,7 +656,7 @@ def run_in_child(*arguments):
     )
 
 
-SHOW = "import os, sys; print(os.environ['BANKSMAN_LEASE'], *sys.argv[1:])"
+SHOW = "import os, sys; print(os.environ['DROIDLOCK_LEASE'], *sys.argv[1:])"
 
 
 def test_run_takes_a_label(capsys, config_path):
@@ -679,7 +679,7 @@ def test_run_with_a_label_runs_under_every_lease_of_the_holding_or_the_chosen_on
         capsys, "--holding", "tests", "--as", "a", "--where", "form=phone", "--as", "b", *ME
     )
     assert (values["A_RESOURCE"], values["B_RESOURCE"]) == ("qa_phone", "build-0")
-    # BANKSMAN_LEASE names one lease of the holding, the first in the order of the resources.
+    # DROIDLOCK_LEASE names one lease of the holding, the first in the order of the resources.
     done = run_in_child(
         "--holding", "tests", *ME, "--", sys.executable, "-c", SHOW, "{resources}", "{serials}"
     )
@@ -702,12 +702,12 @@ def test_run_with_a_label_runs_under_every_lease_of_the_holding_or_the_chosen_on
 def test_agent_guide_prints_a_skill_for_the_installed_version(capsys):
     assert main(["agent-guide"]) == 0
     guide = capsys.readouterr().out
-    assert guide.startswith("---\nname: banksman\ndescription: ")
-    assert f"This guide is for banksman {__version__}." in guide
+    assert guide.startswith("---\nname: droidlock\ndescription: ")
+    assert f"This guide is for droidlock {__version__}." in guide
     assert "@VERSION@" not in guide
     # It is text for agents, so it says what the agents must not do.
-    assert "Never run `banksman admin`" in guide
-    assert "Do not use `banksman release --all`" in guide
+    assert "Never run `droidlock admin`" in guide
+    assert "Do not use `droidlock release --all`" in guide
     # It says when the agent can skip the setup of a device, and that a sibling subagent in the
     # same worktree counts as the worktree.
     assert "`PREVIOUS=self` says that your worktree used the device last" in guide
@@ -715,7 +715,7 @@ def test_agent_guide_prints_a_skill_for_the_installed_version(capsys):
     # It says when the agent ends what it started.
     assert "`STARTED=true` says that this request started the device" in guide
     # It says where the agent finds a refusal of the adb guard that a script hid.
-    assert "run `banksman held` first" in guide
+    assert "run `droidlock held` first" in guide
     # It says that the minimum API level of the project goes in every request.
     assert "When your project has a minimum API level" in guide
     # It says how to find a device that the user names, such as "the S24+".
@@ -755,18 +755,18 @@ def test_the_guide_waits_less_than_the_time_limit_of_an_agent(capsys):
 
 
 def guide_commands(guide):
-    """Return the banksman commands that the guide shows: the lines of its code blocks, and
+    """Return the droidlock commands that the guide shows: the lines of its code blocks, and
     its inline code."""
     blocks = re.findall(r"^```sh\n(.*?)^```", guide, flags=re.MULTILINE | re.DOTALL)
     lines = [line for block in blocks for line in block.splitlines()]
-    inline = re.findall(r"`(banksman [^`]+)`", guide)
-    return [command for command in (*lines, *inline) if command.startswith("banksman ")]
+    inline = re.findall(r"`(droidlock [^`]+)`", guide)
+    return [command for command in (*lines, *inline) if command.startswith("droidlock ")]
 
 
-def test_every_command_in_the_guide_is_one_that_banksman_takes(capsys):
+def test_every_command_in_the_guide_is_one_that_droidlock_takes(capsys):
     assert main(["agent-guide"]) == 0
     commands = guide_commands(capsys.readouterr().out)
-    assert "banksman held" in commands
+    assert "droidlock held" in commands
     parser = cli._build_parser()
     for command in commands:
         words = shlex.split(command)[1:]
@@ -776,11 +776,11 @@ def test_every_command_in_the_guide_is_one_that_banksman_takes(capsys):
         try:
             parser.parse_args(words)
         except SystemExit:
-            pytest.fail(f"the guide shows a command that banksman does not take: {command}")
+            pytest.fail(f"the guide shows a command that droidlock does not take: {command}")
 
 
 def test_agents_may_run_the_guide(capsys):
-    # The permission rules of agents refuse banksman admin, and the guide is for agents.
+    # The permission rules of agents refuse droidlock admin, and the guide is for agents.
     with pytest.raises(SystemExit):
         main(["admin", "agent-guide"])
     capsys.readouterr()
@@ -824,7 +824,7 @@ def test_a_holding_whose_reset_still_runs_is_neither_kept_nor_run(capsys, config
         assert status == cli.EXIT_BUSY
         assert values == {}
         assert (
-            "qa_phone of the kept holding is still booting: a banksman process still starts or"
+            "qa_phone of the kept holding is still booting: a droidlock process still starts or"
             " resets its instance: an acquire, for example one that runs in the background, or"
             " the process that continues the start of acquire --no-wait. The request waits until"
             " that process is done"
@@ -832,7 +832,7 @@ def test_a_holding_whose_reset_still_runs_is_neither_kept_nor_run(capsys, config
         done = run_in_child("--holding", "tests", *ME, "--", "true")
         assert done.returncode == cli.EXIT_BUSY
         assert "qa_phone of the holding tests is still booting" in done.stderr
-        assert "Wait until it is ready with banksman wait --holding tests" in done.stderr
+        assert "Wait until it is ready with droidlock wait --holding tests" in done.stderr
         assert leases()["qa_phone"].state == "booting"
     finally:
         reset.kill()
@@ -898,12 +898,12 @@ def test_a_start_asks_whether_its_lease_is_still_booting(store, agents):
     assert not store.still_booting("emu-2", granted.lease.lease_id)
 
 
-# banksman wait: until every lease of a holding is ready.
+# droidlock wait: until every lease of a holding is ready.
 
 
 def wait_in_child(*arguments):
     return subprocess.Popen(
-        [sys.executable, "-m", "banksman", "wait", *arguments],
+        [sys.executable, "-m", "droidlock", "wait", *arguments],
         env={**os.environ, "PYTHONPATH": SRC},
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -913,7 +913,7 @@ def wait_in_child(*arguments):
 
 @pytest.fixture
 def resetting():
-    """A process that the tests name as the banksman process that resets an instance."""
+    """A process that the tests name as the droidlock process that resets an instance."""
     process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
     yield process
     process.kill()
@@ -1036,4 +1036,4 @@ def test_with_no_wait_a_grant_that_starts_nothing_is_ready_at_once(capsys, confi
     )
     assert status == 0, err
     assert (values["STATE"], values["STARTED"]) == ("ready", "false")
-    assert "banksman wait" not in err
+    assert "droidlock wait" not in err

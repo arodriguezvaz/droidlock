@@ -1,15 +1,15 @@
-# banksman design
+# droidlock design
 
 **Status:** the project scaffold, the lease core, kinds as configuration, fencing, discovery,
 holder identity, requests by properties, joint acquire with accounts, the console, the
 supervised run, the serial in the lease, the optional build slots, and the optional adb guard
 exist. Sections 3 to 9, 11, 12, and 15 are implemented, with
-`banksman acquire`, `wait`, `touch`, `release`, `reap`, `banksman whoami`, `banksman held`,
-`banksman version`, `banksman agent-guide`, the commands that scripts run (`enter`, `check`,
-`leave`, and `run`), `banksman guard`, `banksman admin discover`,
-`banksman admin release --force`, `banksman admin gradle-init`, `banksman admin adb-shim`,
-`banksman admin gradle-guard`, and `banksman admin reap-agent`.
-Of section 10, `status`, `watch`, `log`, the trace, and `banksman admin doctor` are
+`droidlock acquire`, `wait`, `touch`, `release`, `reap`, `droidlock whoami`, `droidlock held`,
+`droidlock version`, `droidlock agent-guide`, the commands that scripts run (`enter`, `check`,
+`leave`, and `run`), `droidlock guard`, `droidlock admin discover`,
+`droidlock admin release --force`, `droidlock admin gradle-init`, `droidlock admin adb-shim`,
+`droidlock admin gradle-guard`, and `droidlock admin reap-agent`.
+Of section 10, `status`, `watch`, `log`, the trace, and `droidlock admin doctor` are
 implemented.
 `explain` and the queue of the callers that wait are not implemented yet.
 Resolved decisions and how to change them are in [DECISIONS.md](../DECISIONS.md); the threat
@@ -20,7 +20,7 @@ model is in [SECURITY.md](../SECURITY.md).
 Goals:
 
 - Parallel runs on one machine share physical devices and emulators without using the same
-  one at the same time. This is the main purpose of banksman. Things that live on a device,
+  one at the same time. This is the main purpose of droidlock. Things that live on a device,
   such as a signed-in account, are leased with their device.
 - The same leases work for other resources that the operator declares, such as host ports or
   a mutex for `sdkmanager`. These are optional: a machine that only shares devices does not
@@ -34,7 +34,7 @@ Goals:
 
 Non-goals:
 
-- Knowing any app. banksman does not install, clear, or reset anything for an app, and it
+- Knowing any app. droidlock does not install, clear, or reset anything for an app, and it
   knows no package names, app servers, test accounts, or app ports. What a run does on a
   device is the run's own business, in the project's own scripts.
 - Coordinating more than one machine.
@@ -57,24 +57,24 @@ Non-goals:
 
 ## 3. Leases, not locks
 
-A lock held by "whoever started it" stays taken forever when that run dies. banksman uses
+A lock held by "whoever started it" stays taken forever when that run dies. droidlock uses
 leases instead.
 
 - **Lease files.** There is one JSON lease file per resource, in a state directory that
-  belongs to the current user: `/tmp/banksman-<uid>`. The path is fixed on purpose. It does
+  belongs to the current user: `/tmp/droidlock-<uid>`. The path is fixed on purpose. It does
   not come from `$TMPDIR`, because the agents, sandboxes, and scheduled jobs of one user can
   each have a different `$TMPDIR`, and callers that use different directories do not
-  exclude each other. `BANKSMAN_STATE_DIR` changes the path for tests; every caller must
+  exclude each other. `DROIDLOCK_STATE_DIR` changes the path for tests; every caller must
   then use the same value.
 - **Quarantines outside `/tmp`.** Cleaners of temporary files delete old files in `/tmp`,
   for example every night on macOS when a file is older than 3 days, and macOS empties
   `/tmp` at boot. But a quarantine must last until a person releases it. So a quarantined
-  lease is also kept in `~/.local/state/banksman/quarantine`, where the home directory comes
+  lease is also kept in `~/.local/state/droidlock/quarantine`, where the home directory comes
   from the user database, as for the configuration file. Every command that reads or changes
   leases first restores a quarantined lease whose file in the state directory has gone.
   The copy is deleted only when
-  the resource is free again, or when a person releases it. `BANKSMAN_QUARANTINE_DIR` changes
-  the path for tests. When only `BANKSMAN_STATE_DIR` is set, the quarantines are kept next to
+  the resource is free again, or when a person releases it. `DROIDLOCK_QUARANTINE_DIR` changes
+  the path for tests. When only `DROIDLOCK_STATE_DIR` is set, the quarantines are kept next to
   that directory, so that a state directory for tests never mixes with the real quarantines.
 - **One file lock.** Bookkeeping happens under one lock file in the state directory. The
   lock is held for milliseconds, never while a resource is in use. Every write replaces a
@@ -84,12 +84,12 @@ leases instead.
   fails with an error that names the holder's pid.
 - **States.** `booting`, then `ready`, then `draining`, then released. A resource that
   cannot be taken back safely becomes `quarantined`, and stays out of use until a person
-  runs `banksman admin release --force`.
+  runs `droidlock admin release --force`.
 - **Lease before start.** A run takes the lease before it starts the instance, so an instance
-  that is still starting always has a lease, and cannot be mistaken for an orphan. banksman
+  that is still starting always has a lease, and cannot be mistaken for an orphan. droidlock
   starts an instance only on `--start`, and only for a kind that it can start (section 6). A
-  lease is `booting` only while banksman starts the instance, or the kind's `on_acquire` hook
-  resets it (section 5). The lease names the banksman process that does it: the `acquire`, or,
+  lease is `booting` only while droidlock starts the instance, or the kind's `on_acquire` hook
+  resets it (section 5). The lease names the droidlock process that does it: the `acquire`, or,
   with `acquire --no-wait`, a process of its own that continues the start (section 6). Only that
   process marks it ready, so a process that ends in the middle frees the resource at the next
   command.
@@ -101,7 +101,7 @@ leases instead.
   | Trigger | Default | Catches |
   |---|---|---|
   | the machine restarted after the lease was written | n/a | leases that describe an earlier boot |
-  | `booting`, and the banksman process that it names has ended | n/a | starts and resets that a stopped command left |
+  | `booting`, and the droidlock process that it names has ended | n/a | starts and resets that a stopped command left |
   | `booting` past its boot deadline | 5 min | starts and resets that never complete |
   | held longer than the hard cap | 3 h | runs that are alive but loop |
   | owner process ended, and no touch for a grace period | 5 min | crashed or killed runs |
@@ -143,7 +143,7 @@ leases instead.
 - **Reaping in two steps.** Under the lock, the reaper marks a void lease `draining`, which
   fails every ownership check, and records its own pid and start time in the lease. Outside
   the lock, it ends the instance: an emulator, or a reservation of a remote device, that
-  banksman started (section 8), then the kind's `on_void` hook (section 5). It also stops the registered
+  droidlock started (section 8), then the kind's `on_void` hook (section 5). It also stops the registered
   scripts if stopping is on (section 4). Then, under the lock again, and only if
   the file still holds the same lease, it deletes the lease when every registered script has
   ended. Otherwise the lease drains until its scripts end, and later commands check them
@@ -153,16 +153,16 @@ leases instead.
   names that process in the same way (section 6): when the lease becomes void during the start
   or the reset, it drains, and it is taken back only after that process has ended. So a
   take-back never runs next to a start or a reset. The reaper also ends a free emulator that
-  banksman started, after the free timeout of its kind, and `banksman reap` ends an emulator
+  droidlock started, after the free timeout of its kind, and `droidlock reap` ends an emulator
   without input after the unused timeout of its kind: under the lock, the reaper first writes a
   `draining` lease of its own for the emulator, and then takes that lease back in the same way
   (section 8). A release with `--end` takes the instance of the lease back in the same way too,
   with the releasing command as the reaper (section 4).
 - **The serial.** A lease of an instance that runs records its serial: the address that tools
   such as adb use, for example `emulator-5554`. Only discovery (section 8), or a start that
-  banksman performs (section 6), sets it, never the holder, because `banksman run` and the hooks
+  droidlock performs (section 6), sets it, never the holder, because `droidlock run` and the hooks
   act on this address, and a wrong one would make them act on the instance of another holder.
-  A start of an emulator records it before the boot, because banksman chooses the console port
+  A start of an emulator records it before the boot, because droidlock chooses the console port
   itself (section 8). Every command that runs discovery records what
   it finds in the held leases of the kind: `acquire`, `run`, `status`, and `watch`. A serial
   that discovery reports is recorded. An instance that reports no serial and does not run loses
@@ -173,13 +173,13 @@ leases instead.
   that started earlier does not change the serial, so a slow discovery never undoes a newer
   one. A serial belongs to one held lease at most: when a newer discovery finds it on another
   instance, also on one without a lease, the lease that had it loses it. Recording a serial is
-  not a touch. `banksman run` gives its command only a serial that its own discovery confirms
+  not a touch. `droidlock run` gives its command only a serial that its own discovery confirms
   before the command starts: a discovery that fails cannot tell whether another instance has
   the serial by now.
 - **The handle.** A lease of a remote device (section 8) also records the id of its
-  reservation, its handle. Discovery or a start that banksman performs sets it, never the
+  reservation, its handle. Discovery or a start that droidlock performs sets it, never the
   holder. Discovery never clears it: the reservation can outlive the connection of its device,
-  and banksman uses the handle to connect the device again, or to end the reservation.
+  and droidlock uses the handle to connect the device again, or to end the reservation.
 - **A grant does not use facts from before the end of a lease.** `acquire` decides with the
   facts of its discovery: whether the instance runs, and its serial, its handle, and its
   accounts. A lease can end between that discovery and the grant, and its holder or its
@@ -187,7 +187,7 @@ leases instead.
   reservation, the failed start of another request ended its emulator, or the holder stopped
   its emulator and then released it. So every end of a lease, by a release, a take-back, or
   `admin release --force`, records its awake time and the boot id under the lock, in the
-  record of the ends of leases, `~/.local/state/banksman/ended.json`. The record has one entry
+  record of the ends of leases, `~/.local/state/droidlock/ended.json`. The record has one entry
   for each resource, and the entry also keeps the last lease of the resource that a holder
   used (section 6), so the file is outside `/tmp`, as the quarantines. For the grant, a
   resource whose lease ended on this boot, at or after the start of the discovery, counts as
@@ -199,13 +199,13 @@ leases instead.
   schema, or that cannot be read, counts as empty, and the next end replaces it. A file that
   cannot be written does not stop the end of the lease: the command warns and deletes the file,
   so that it does not name an earlier holder as the last one, and a request can then use facts
-  from before that end, as before the record existed. `BANKSMAN_ENDED` changes
-  the path for tests. When only `BANKSMAN_STATE_DIR` is set, the file is next to that
+  from before that end, as before the record existed. `DROIDLOCK_ENDED` changes
+  the path for tests. When only `DROIDLOCK_STATE_DIR` is set, the file is next to that
   directory. An instance that ends while no lease of it ends, for example an emulator that
   crashes, is not covered: for the holder, that is the same as an instance that ends just after
   the grant.
 - **Damaged lease files.** A lease file with a newer lease schema stops every command,
-  because two versions of banksman must not share one state directory. A lease file that
+  because two versions of droidlock must not share one state directory. A lease file that
   cannot be read keeps its resource out of use, and `status` shows it. Other resources are
   not affected.
 
@@ -229,7 +229,7 @@ minutes, and its lease can become void in the middle.
   its own process group. When the script no longer uses the resource, it runs `leave`.
   `leave` refuses while another process of the script still runs, so a script cannot leave
   while its work still uses the resource.
-- **`banksman run` does the user's side for one command.** A shell script cannot easily create
+- **`droidlock run` does the user's side for one command.** A shell script cannot easily create
   a process group, because macOS has no `setsid` command, and a check loop is easy to get
   wrong in each project. `run` starts a small leader program as the leader of a new process
   group, registers the leader and its group with `enter`, and only then lets the leader start
@@ -254,17 +254,17 @@ minutes, and its lease can become void in the middle.
   device, not only by the lease of one of them. [PROJECTS.md](PROJECTS.md) has the details.
 - **The reaper's side: no signals by default.** For a void lease, the reaper first marks it
   `draining`, so that no further ownership check passes. By default it sends no signal to
-  any script. The only process that it signals by default is an emulator that banksman
+  any script. The only process that it signals by default is an emulator that droidlock
   started itself, to end it (section 8). It waits until every registered script has stopped
   itself, confirms that by
   pid and start time, and then frees the resource. A script with a process group runs until
   no process is left in its group. If a script still runs at the drain deadline
   (`drain_timeout`, section 5), the lease is quarantined: it is never handed on, and it
-  stays in `status` until a person runs `banksman admin release --force`, also when the
-  script ends later. That command refuses while a banksman process takes the lease back or
+  stays in `status` until a person runs `droidlock admin release --force`, also when the
+  script ends later. That command refuses while a droidlock process takes the lease back or
   resets its instance, because that process could act on the instance of the next holder. The
   log records the processes that still run, with whether stopping was on for the kind
-  (section 10). The reason: banksman must never stop a process that the user did not expect,
+  (section 10). The reason: droidlock must never stop a process that the user did not expect,
   whatever agent the user runs. A blocked device costs time; a stopped process costs trust.
 - **A quarantine notice goes to the operator.** Every command that reads or changes leases
   reaps first, so a command of
@@ -278,10 +278,10 @@ minutes, and its lease can become void in the middle.
   command in its output as its next step, and a build or a scheduled job has no reader. A
   caller is a person when its standard error is a terminal and no agent process is above it
   (section 9): a Gradle daemon can be older than the agent that
-  uses it now, so banksman does not find that agent, but the daemon reads the output of
-  banksman through a pipe. banksman reads the process list for this only when the reap has
+  uses it now, so droidlock does not find that agent, but the daemon reads the output of
+  droidlock through a pipe. droidlock reads the process list for this only when the reap has
   something to tell. The log keeps every fact (section 10). The operator finds the quarantines
-  in `status` and `watch`, and `banksman admin doctor` lists them with the command that
+  in `status` and `watch`, and `droidlock admin doctor` lists them with the command that
   releases them.
 - **A release waits for the scripts too.** When the holder releases a lease while its
   scripts still run, the lease drains like a void lease, so that the scripts end before the
@@ -290,16 +290,16 @@ minutes, and its lease can become void in the middle.
 - **A release can end the instance.** A release leaves an emulator running, and keeps the
   reservation of a remote device, so that the next request gets the instance without a start
   (section 8). That costs memory, or money, until the free timeout of the kind or the end of the
-  reservation. The holder knows whether it comes back soon, and banksman does not. So
-  `release --end` also ends the instance when banksman started it: the emulator that banksman
-  started, or the reservation that it created. banksman decides that from its records while the
+  reservation. The holder knows whether it comes back soon, and droidlock does not. So
+  `release --end` also ends the instance when droidlock started it: the emulator that droidlock
+  started, or the reservation that it created. droidlock decides that from its records while the
   lease is still held. While another `acquire` still starts or resets the instance, the records
   do not show yet what that start creates, for example a reservation before the tool prints its
   id. Then the lease drains until that `acquire` has ended, and the take-back decides from the
-  records: it ends what the start created, and gives an instance that banksman did not start
-  back as it is, without the hook. For an instance that banksman did not start, or a
+  records: it ends what the start created, and gives an instance that droidlock did not start
+  back as it is, without the hook. For an instance that droidlock did not start, or a
   reservation that it adopted, the release says that it leaves the instance as it is, and
-  releases anyway: banksman never ends what it did not start. The end is a take-back. Under the lock, the lease drains
+  releases anyway: droidlock never ends what it did not start. The end is a take-back. Under the lock, the lease drains
   with the void reason `released_end`, and names the releasing command in the fields that name
   a reaper, so that no request gets the instance, the adb guard refuses it, and no other reaper
   acts on it. Outside the lock, the command ends the instance, runs the `on_void` hook of the
@@ -331,7 +331,7 @@ minutes, and its lease can become void in the middle.
   the script or a process that the script started. A script without its own group registers
   only its pid, and the reaper then signals only that pid. `enter` also refuses to register
   the owner process of the lease or a process above it. But a script can still register a
-  process that it did not start, such as its agent, when banksman does not know the owner
+  process that it did not start, such as its agent, when droidlock does not know the owner
   process. So the reaper signals a process or a group only if the owner process still runs
   and started it: the pid, or the group leader, must be a descendant of the owner process.
   Without a known owner process, the reaper signals nothing. Right before each signal, the
@@ -340,9 +340,9 @@ minutes, and its lease can become void in the middle.
   of them, or a group that holds one of them. It does not signal a group whose leader has
   ended, because the system can give that group id to a new group.
 - **Reaping** runs at the start of every command that reads or changes leases, and whenever a
-  caller runs `banksman reap`. The adb guard, `whoami`, `version`, `agent-guide`,
+  caller runs `droidlock reap`. The adb guard, `whoami`, `version`, `agent-guide`,
   `admin discover`, `admin doctor`, and the `admin` commands that print a file do not reap.
-  Only `banksman reap` also looks for emulators without input (section 8), and the reap job
+  Only `droidlock reap` also looks for emulators without input (section 8), and the reap job
   runs it every 5 minutes.
 
 ## 5. Kinds are configuration
@@ -350,13 +350,13 @@ minutes, and its lease can become void in the middle.
 The lease mechanics say nothing about what is leased, so a new kind needs configuration,
 not code.
 
-- **The configuration file** is `~/.config/banksman/config.toml`. The operator writes it,
-  and banksman only reads it. The home directory comes from the user database, not from
-  `$HOME`, and banksman does not use `$XDG_CONFIG_HOME`. The reason is the same as for the
+- **The configuration file** is `~/.config/droidlock/config.toml`. The operator writes it,
+  and droidlock only reads it. The home directory comes from the user database, not from
+  `$HOME`, and droidlock does not use `$XDG_CONFIG_HOME`. The reason is the same as for the
   state directory: the reaper takes resources back with the hooks in this file, so every
-  caller of one user must read the same file. `BANKSMAN_CONFIG` changes the path for tests;
-  every caller must then use the same value. Without the file, banksman knows no kinds and
-  uses the default timeouts. A key that banksman does not know is an error, so that a
+  caller of one user must read the same file. `DROIDLOCK_CONFIG` changes the path for tests;
+  every caller must then use the same value. Without the file, droidlock knows no kinds and
+  uses the default timeouts. A key that droidlock does not know is an error, so that a
   misspelled key is never ignored.
 - **Kinds.** Each `[kinds.<name>]` table declares a kind. A kind with `count` is counted:
   its instances are `<name>-0`, `<name>-1`, and so on. A kind can instead list its
@@ -372,7 +372,7 @@ not code.
 - **Paid kinds.** `paid = true` marks a kind whose every use costs money, such as the remote
   devices of a cloud service. A request gets a paid resource only with `--paid`, and only
   after every resource that costs nothing (section 6). It is false by default, and true by
-  default for the `android-remote` preset; the operator can set it either way. banksman knows
+  default for the `android-remote` preset; the operator can set it either way. droidlock knows
   no price: it marks the kind as paid, and the lease bounds how long a use lasts.
 - **Timeouts.** `[defaults]` sets the timeouts of section 3 for every kind, and a kind can
   set its own. A duration is a whole number and a unit: `90s`, `20m`, or `3h`.
@@ -417,9 +417,9 @@ not code.
 
 - **`on_void`** is a command that ends a void instance, for example one that kills an
   emulator. The reaper runs it when it takes back a void lease of the kind. Only a declared
-  hook lets the reaper end an instance: banksman ships no such command, and without one the
+  hook lets the reaper end an instance: droidlock ships no such command, and without one the
   reaper ends nothing, with two exceptions: the reaper ends an emulator, or the reservation of
-  a remote device, that banksman itself started with `--start`, and, with the unused timeout of
+  a remote device, that droidlock itself started with `--start`, and, with the unused timeout of
   the kind, an emulator without input whose agent has ended (section 8), and then runs the
   hook. If the hook exits with status 0, the instance is gone. If it fails,
   does not end in time, or cannot start, the lease is quarantined. The reaper reads the hook
@@ -434,29 +434,29 @@ not code.
 - **Signals are a separate setting.** `stop = true` in the table of a kind lets the reaper
   signal the scripts of a void lease of that kind (section 4). It is off by default, and
   `[defaults]` cannot turn it on for all kinds. Ending an instance and signalling processes
-  are two separate choices, because ending an emulator that banksman leased is much less
+  are two separate choices, because ending an emulator that droidlock leased is much less
   risky than signalling a process. Like the hook, the reaper reads `stop` from the current
   configuration, so turning it off takes effect at once. The reaper has no branch for a
   specific kind.
 - **The hook contract.** A hook is a list of strings: a program and its arguments. The
   program is an absolute path, because a hook runs in the environment of whichever command
   reaps, and a program that one caller's `PATH` finds can be missing for another caller.
-  banksman runs it without a shell, in the directory `/`, with no input, and with
-  `BANKSMAN_RESOURCE` and `BANKSMAN_KIND` in its environment, and it discards the output,
+  droidlock runs it without a shell, in the directory `/`, with no input, and with
+  `DROIDLOCK_RESOURCE` and `DROIDLOCK_KIND` in its environment, and it discards the output,
   except that the trace keeps its last lines while the operator has turned it on (section 10).
-  The hook then writes to a pipe, of which banksman keeps only the last 4 KiB. A program that
+  The hook then writes to a pipe, of which droidlock keeps only the last 4 KiB. A program that
   the hook leaves running, such as an emulator, keeps the pipe after the hook has ended, so a
-  small banksman process in the group of the hook reads the pipe and discards what it reads
+  small droidlock process in the group of the hook reads the pipe and discards what it reads
   until that program closes it: the output fills no file, and the program gets no SIGPIPE.
-  `BANKSMAN_SERIAL` is set when the serial of the instance is known, and `BANKSMAN_HANDLE`
+  `DROIDLOCK_SERIAL` is set when the serial of the instance is known, and `DROIDLOCK_HANDLE`
   when the lease records the id of a reservation (section 3). A hook of a kind with an
   Android preset also gets `ANDROID_SERIAL`: the serial, or a value that no device has while
   the serial is not known, so that `adb` without `-s` fails instead of acting on a device that
-  adb chooses. Without `BANKSMAN_SERIAL`, the instance does not run, or its serial is not
+  adb chooses. Without `DROIDLOCK_SERIAL`, the instance does not run, or its serial is not
   known; a hook that ends the instance exits with status 0 when it is gone, and checks that a
   serial still names the instance before it acts on it. A hook that runs adb runs it by its
   full path too, because the adb guard can refuse an adb from the `PATH` (section 12).
-  The hook runs in its own process group. banksman kills that group after 60 seconds, and
+  The hook runs in its own process group. droidlock kills that group after 60 seconds, and
   also when the command that runs the hook ends first, for example because its caller
   stopped it, so that a hook never outlives its reaper. A reaper that ends in the middle
   leaves the lease to the next reaper, which runs the hook again, so a hook must be safe to
@@ -466,14 +466,14 @@ not code.
   every command.
 - **`start_args`** is a list of options of the `emulator` command, for example
   `["-no-window", "-no-snapshot-save"]`, valid only with the `android-emulator` preset.
-  banksman adds them after `-avd <name> -port <port>` when it starts an AVD on `--start`
-  (section 8). banksman chooses the AVD and the console port itself, so `-avd`, `-port`,
+  droidlock adds them after `-avd <name> -port <port>` when it starts an AVD on `--start`
+  (section 8). droidlock chooses the AVD and the console port itself, so `-avd`, `-port`,
   `-ports`, and `@<name>` are refused here.
-- **`unmanaged`** decides what a request gets of an instance that runs, but that banksman did
+- **`unmanaged`** decides what a request gets of an instance that runs, but that droidlock did
   not start (section 6): `"skip"`, the default, never grants it, and `"grant"` grants it after
-  the instances that banksman knows. It is valid only with the `android-emulator` and
-  `android-remote` presets, whose instances banksman starts.
-- **`free_timeout`** is how long a free emulator that banksman started keeps running without a
+  the instances that droidlock knows. It is valid only with the `android-emulator` and
+  `android-remote` presets, whose instances droidlock starts.
+- **`free_timeout`** is how long a free emulator that droidlock started keeps running without a
   lease, for example `"30m"`, counted in awake time. The reaper then ends it (section 8), and the
   next request with `--start` starts the AVD again. It is valid only with the
   `android-emulator` preset, and `[defaults]` cannot set it. It is `"off"` by default: a free
@@ -482,8 +482,8 @@ not code.
   hook, the reaper reads it from the current configuration, so a change applies at once, also
   to the emulators that run now.
 - **`unused_timeout`** is how long a running emulator without a lease can have no input, for
-  example `"3h"`, counted in the awake time of the emulator. `banksman reap` then ends it
-  (section 8) when banksman started it, or when an agent started it and that agent has ended,
+  example `"3h"`, counted in the awake time of the emulator. `droidlock reap` then ends it
+  (section 8) when droidlock started it, or when an agent started it and that agent has ended,
   and the next request with `--start` starts the AVD again. It is valid only with the
   `android-emulator` preset, `[defaults]` cannot set it, and it is `"off"` by default.
 - **`affinity = false`** turns off, for one kind, the preference for the instance that the
@@ -494,7 +494,7 @@ not code.
 - **`on_acquire`** is a command that resets an instance before a run gets it. `acquire` runs
   it for each new lease of the kind, after it writes the lease and outside the lock, with the
   hook contract above. Its serial is the one that the discovery of the request found, seconds
-  before. If it fails, the lease is given back (section 6). banksman ships no such command.
+  before. If it fails, the lease is given back (section 6). droidlock ships no such command.
 - Hooks do device-level work only. App-level work stays in the project's scripts.
 
 ## 6. Requests by properties
@@ -505,7 +505,7 @@ A run asks for what it needs, not for a resource by name.
   set them: `form` (phone, tablet, foldable, watch, tv), `api`, `image`, `abi`,
   `manufacturer`, `model`, `codename`, `display_name`, `avd`, `serial`, `running` (whether the
   instance runs now), `input_age` (the seconds since the last input on a running emulator,
-  section 8), and, for a remote device, `handle` and `ends`. banksman sets four
+  section 8), and, for a remote device, `handle` and `ends`. droidlock sets four
   attributes itself, and a hook cannot set them: `kind`; `paid`, from the kind (section 5);
   `account`, which is true when an allowed account is signed in on the instance now, false when
   its accounts are known and none of them is allowed, and missing when its accounts are not
@@ -529,16 +529,16 @@ A run asks for what it needs, not for a resource by name.
 Quote the clauses in a shell, because `>` and `<` redirect:
 
 ```
-banksman acquire --where form=tablet --where 'api>=33' \
+droidlock acquire --where form=tablet --where 'api>=33' \
                  --for "verify the tablet layout" --expect 20m --wait 5m
 ```
 
-When several resources match, banksman chooses in a fixed order:
+When several resources match, droidlock chooses in a fixed order:
 
 1. A resource of the caller's holding, if the caller passes the lease id with `--lease`, or
    the label of the holding with `--holding` (section 9), and the resource still matches. The lease is touched, and it records the caller's agent
    process as its owner process, unless its owner process still runs and started the
-   caller, as `banksman run` does for a script that it runs (section 9).
+   caller, as `droidlock run` does for a script that it runs (section 9).
 2. A resource that costs nothing before a paid one, whatever the ranks are (section 5).
 3. A kind with a lower `rank` (section 5). So a request that does not name a kind gets an
    emulator before a physical device, and a physical device before a remote one.
@@ -547,9 +547,9 @@ When several resources match, banksman chooses in a fixed order:
    installed and signed in, and to set that up again costs more than a start. An unmanaged
    instance never counts as the caller's, because a person can use it.
 5. An instance that runs before one that does not run, which saves the time and the memory
-   of a start. Of the instances that run, one that banksman knows comes before an unmanaged
+   of a start. Of the instances that run, one that droidlock knows comes before an unmanaged
    one, which a request gets only with `unmanaged = "grant"`. An unmanaged emulator that the
-   agent process of the caller started counts as one that banksman knows.
+   agent process of the caller started counts as one that droidlock knows.
 6. The resource name.
 
 `acquire` without `--lease` or `--holding` never grants a held resource, also not to the same
@@ -583,12 +583,12 @@ holdings apart (section 9).
   emulator (section 8), and a lease whose start or reset did not finish. Their end counts only
   when it runs an `on_void` hook, or is forced. Affinity is a preference, never a wait: a
   request never waits for the instance that it used last while another one matches, and
-  `--where avd=<name>` stays the way to ask for an exact instance. banksman does not yet prefer
+  `--where avd=<name>` stays the way to ask for an exact instance. droidlock does not yet prefer
   an instance that no other worktree used: a caller without history would then start a stopped
   AVD, with its memory and its minutes, to protect the state of another worktree, and that
   cost needs a measurement first.
 - **`PREVIOUS`** says whether the instance is as the caller's worktree left it, as far as
-  banksman knows. It is `self` when the last lease that a holder used was of the caller's
+  droidlock knows. It is `self` when the last lease that a holder used was of the caller's
   worktree and ended with a release on this boot, also a release that ended the instance
   (section 4), no take-back hook ran then or since, the kind has no `on_acquire` hook, which
   changes the instance for every new lease, the instance is not unmanaged, and it has the same
@@ -599,9 +599,9 @@ holdings apart (section 9).
   worktree counts as the worktree, also another subagent of the caller's session, so after such
   an agent released the instance, `self` says nothing about what it did there. Two values keep
   the logic of a project to one branch. `self` is not a proof: a person or a program outside
-  banksman can have used the instance, and an emulator can have stopped. So the project still
+  droidlock can have used the instance, and an emulator can have stopped. So the project still
   checks quickly, for example whether its app is installed and signed in, and skips only the
-  full setup. banksman reports the history of the leases only, and knows no app. `status` does
+  full setup. droidlock reports the history of the leases only, and knows no app. `status` does
   not show the record, so that agents do not choose instances by it.
 - **Paid resources need an acknowledgement.** Without `--paid`, the resources of a paid kind
   (section 5) are not candidates. A request whose candidates are all paid, for example
@@ -620,22 +620,22 @@ holdings apart (section 9).
   (section 15).
 - **Starting an instance.** Without `--start`, every grant is `ready`. The holder checks
   whether the instance runs, and starts it if it does not, for example with the `emulator`
-  command. With `--start`, banksman starts a granted instance that does not run when it can
+  command. With `--start`, droidlock starts a granted instance that does not run when it can
   start its kind: an AVD of the `android-emulator` preset, or a model of the `android-remote`
   preset (section 8). The new leases of the request are `booting` during the start, under the
   boot deadline, and name the `acquire`, as during a reset. The start records the serial in
   the lease before the instance is ready: for an emulator, the serial of the console port that
-  banksman chose, before the boot; for a remote device, when it is connected, and its handle
+  droidlock chose, before the boot; for a remote device, when it is connected, and its handle
   as soon as the tool prints it. So the adb guard protects the instance from the first
   moment. When the start fails, or does not end by the
   boot deadline, every new lease of the request is given back, and `acquire` fails with the
   reason. When `acquire` itself is stopped during the start, its leases are void at once
-  (section 3), and the next command ends what banksman started. A lease that the caller keeps
+  (section 3), and the next command ends what droidlock started. A lease that the caller keeps
   with `--lease` is not started again. The starts and the resets of one request run one after
   another, so the boot deadline of each new lease also counts the boot timeout of every other
   start of the request.
 - **A start that continues.** With `--start --no-wait`, `acquire` prints the grant at once, with
-  `STATE=booting`, and the start continues in a banksman process of its own. The shell tool of
+  `STATE=booting`, and the start continues in a droidlock process of its own. The shell tool of
   an agent can stop every process below its command by parent pid, also one in a session of its
   own, so `acquire` forks twice: its child starts a new session, forks the process that
   continues the start, and ends at once, so that the init process adopts that process. Under
@@ -650,12 +650,12 @@ holdings apart (section 9).
   holding stops the start. The owner process stays the agent, so a ready lease that the caller
   does not come back to ends by the owner rule or by the idle timeout; the end of the boot
   touches the lease. `--no-wait` needs `--start`. A request whose new booting leases would join a
-  holding that has other leases is refused, because `banksman wait` could not tell such a holding,
+  holding that has other leases is refused, because `droidlock wait` could not tell such a holding,
   after its new lease was lost, from one that is ready. `STARTED=true` says that the request
   starts the instance: the grant comes before the start ends, so it cannot know yet that a start
   of a remote device adopts a reservation. A start that fails gives its leases back, and its
   error reaches only the trace, when the operator turned it on (section 10).
-- **`banksman wait`** is a command for holders: `banksman wait --holding <label>`, or `--lease
+- **`droidlock wait`** is a command for holders: `droidlock wait --holding <label>`, or `--lease
   <id>`, exits with 0 when every lease of the holding is ready, and then touches the holding and
   prints its leases as `held` does. It exits with 4 while a lease of the holding boots, and with
   3 when the holding has no held lease, or a lease that an earlier look saw is no longer held.
@@ -664,28 +664,28 @@ holdings apart (section 9).
   status 4, and names `wait`.
 - **`STARTED`** says whether this request started the instance: `true` for an emulator that
   it started, and for the reservation of a remote device that it created. It is `false` for an
-  instance that ran already, for a reservation that the start adopted, also one that banksman
+  instance that ran already, for a reservation that the start adopted, also one that droidlock
   created for an earlier lease, for a kept lease, and without `--start`. `STATE` is `ready` in
   both cases. A script can report it, and end only what its run started with `release --end`
   (section 4), so that it leaves an instance that ran before to the other holders.
-  `release --end` itself ends every instance that banksman started, also for an earlier
+  `release --end` itself ends every instance that droidlock started, also for an earlier
   lease. `run --where --start` prints no grant.
-- **Instances that banksman did not start.** An instance of the `android-emulator` or the
-  `android-remote` preset that runs, but that banksman did not start and did not see run when
-  a lease of it ended, is `unmanaged`: a person or a program outside banksman started it, for
+- **Instances that droidlock did not start.** An instance of the `android-emulator` or the
+  `android-remote` preset that runs, but that droidlock did not start and did not see run when
+  a lease of it ended, is `unmanaged`: a person or a program outside droidlock started it, for
   example an emulator in Android Studio, or a remote device that a person reserved by hand.
-  Without this rule, banksman would give such an instance to the next request first, because
+  Without this rule, droidlock would give such an instance to the next request first, because
   it runs. So a request does not get it: it counts as a resource in use, a request that waits
   waits for it, and the request says why. `unmanaged = "grant"` for the kind (section 5) lets
-  a request get it, after the instances that banksman knows. When a lease ends, by a release
-  or by a take-back, banksman records the instance that runs then, so an emulator that the
-  holder started under its lease is not unmanaged when it is free. banksman knows an emulator
+  a request get it, after the instances that droidlock knows. When a lease ends, by a release
+  or by a take-back, droidlock records the instance that runs then, so an emulator that the
+  holder started under its lease is not unmanaged when it is free. droidlock knows an emulator
   by its pid and start time, and a remote device by the id of its reservation (section 8).
-- **An emulator that an agent started outside banksman.** A project whose scripts still start
+- **An emulator that an agent started outside droidlock.** A project whose scripts still start
   the emulator before they ask for a lease leaves an emulator that is unmanaged. Its agent's
   `acquire --start` would then start a second AVD, and the first emulator would run until the
-  machine restarts, because banksman ends only what it started. So for a request whose agent
-  process started the emulator, it is not unmanaged: the request gets it as one that banksman
+  machine restarts, because droidlock ends only what it started. So for a request whose agent
+  process started the emulator, it is not unmanaged: the request gets it as one that droidlock
   knows. Discovery finds that agent process as for a caller (section 9): the nearest agent above
   the emulator, where the agent process that the pid variable in the environment of the emulator
   names counts as an agent, otherwise that agent process, because the emulator keeps the
@@ -739,7 +739,7 @@ holdings apart (section 9).
   request, and the `--where` and `--accounts` options after it belong to that part:
 
   ```
-  banksman acquire --as phone --where form=phone --accounts 1 \
+  droidlock acquire --as phone --where form=phone --accounts 1 \
                    --as tablet --where form=tablet --for "verify the sign-in" --wait 5m
   PHONE_RESOURCE=R5CR1234ABC
   PHONE_KIND=device
@@ -763,7 +763,7 @@ holdings apart (section 9).
   `_`, and becomes the prefix of the keys of
   its part. A request without `--as` has one part, and its keys have no prefix. A request has
   at most 8 parts.
-- **The choice.** banksman chooses for all parts under the lock of the lease store. Each part
+- **The choice.** droidlock chooses for all parts under the lock of the lease store. Each part
   takes its matches in the order of choice (section 6), and an earlier part chooses first.
   But a part takes a later match when a later part can get nothing else, so that a request
   that can be met is met. A resource and an account go to one part only. When the parts
@@ -788,7 +788,7 @@ holdings apart (section 9).
   them, such as a device with a signed-in account. `--accounts N`, with N from 1 to 10, asks
   for a resource on
   which at least N allowed accounts are signed in now, and leases N of them with it, in the
-  order of their names. The grant names them in `ACCOUNTS`, separated by commas. banksman
+  order of their names. The grant names them in `ACCOUNTS`, separated by commas. droidlock
   grants exactly the accounts that it names. It does not return the list of candidates,
   because two clients that choose from the same list choose the same account. A test that
   needs several accounts, for example to share something between two users, asks for that
@@ -802,15 +802,15 @@ holdings apart (section 9).
   other through that account. A kept lease can get more accounts on its device, and gives
   none back until it is released.
 - Leasing an account only stops two runs from using the same account at the same time.
-  banksman keeps no app state for an account. A run that does not ask for an account can
+  droidlock keeps no app state for an account. A run that does not ask for an account can
   still get a device whose account another run uses on another device. A run that must not
   touch an allowed account asks for `--where account=false`.
 - A lease file that cannot be read keeps its own resource out of use, but its accounts are
-  not known, so banksman can grant them with another device.
+  not known, so droidlock can grant them with another device.
 
 ## 8. Discovery and the allowlist
 
-- **A human gate that defaults to closed.** `banksman admin discover` runs the discovery of
+- **A human gate that defaults to closed.** `droidlock admin discover` runs the discovery of
   every kind that has a `discover` hook or a preset, shows what it found, asks which
   instances and which accounts agents may use, and writes the inventory. A machine with
   test devices on it usually also has something personal on it. Offering that by mistake
@@ -818,7 +818,7 @@ holdings apart (section 9).
   costs one more run of `discover`.
 - **Pre-selection.** The `preselect` patterns of a kind, and `preselect` in the `[accounts]`
   table, name what discover selects at first. `*` matches any text, `?` matches one
-  character, and case matters. banksman ships no default pattern. Anything outside the
+  character, and case matters. droidlock ships no default pattern. Anything outside the
   patterns starts unselected, and a name that the run selects outside them, with `--all` or
   by hand, is shown again as a warning. A name that was allowed before, and a kind or an
   `[accounts]` table without patterns, gives no such warning: the inventory, or the person,
@@ -839,7 +839,7 @@ holdings apart (section 9).
   selected account is signed in on several selected instances. An instance whose accounts
   are not known is not offered for work that needs an account. discover also warns when an
   account that agents may not use is signed in on a selected instance: the inventory keeps
-  banksman from leasing that account, but an agent that holds the instance can still open the
+  droidlock from leasing that account, but an agent that holds the instance can still open the
   apps in which it is signed in. The warning names the instance and the number of such
   accounts, not their addresses.
 - **Output for a terminal.** discover shows one table for each kind, with the facts that a
@@ -856,11 +856,11 @@ holdings apart (section 9).
   product, such as "Galaxy S24+" (see the presets below). A person who tells an agent to "use
   the S24+" names the product, and an agent that guesses which device that is can take the
   wrong one. So the operator gives each device a tag with the name that people use for it,
-  for example `banksman admin tag s24plus=R5CR1234ABC`, and an agent asks for it with
+  for example `droidlock admin tag s24plus=R5CR1234ABC`, and an agent asks for it with
   `--where tag=s24plus`. `status` shows the tags and the model of each resource (section 10).
   The summary of discover names the allowed devices of the `android-device` preset that have
   no tag, with the command that tags one. An agent can propose the tags from the models, but
-  it does not run the command: the permission rules of agents refuse `banksman admin`
+  it does not run the command: the permission rules of agents refuse `droidlock admin`
   (section 15), so the operator checks the names and runs it.
 - **A refusal is a person's decision.** In the interactive mode, a name that the person sees
   and leaves unselected is refused. A refused name stays refused when discover runs again,
@@ -878,27 +878,27 @@ holdings apart (section 9).
   the selected instances; for each instance it says only whether its accounts are known. Without a terminal, discover needs one of the two.
   `--kind` limits discover to one kind; the decisions for the other kinds do not change.
 - **The inventory is policy, not a cache.** The inventory is
-  `~/.config/banksman/inventory.toml`, with the home directory from the user database, as
+  `~/.config/droidlock/inventory.toml`, with the home directory from the user database, as
   for the configuration file. It holds only names: the allowed and the refused instances of
   each kind, and the allowed and the refused accounts. Under `[tags]`, it also holds the
   operator's tags: each tag and the name patterns of the resources that have it, for example
   `lab = ["qa_*"]`. discover keeps the tags when it writes the file. The operator can edit
-  it, or change the tags with two commands: `banksman admin tag <tag>=<pattern> ...` adds
-  each pattern to its tag, and `banksman admin untag <tag>[=<pattern>] ...` removes a tag, or
-  one pattern of it. Both check the tags as banksman checks them when it reads the file, and
+  it, or change the tags with two commands: `droidlock admin tag <tag>=<pattern> ...` adds
+  each pattern to its tag, and `droidlock admin untag <tag>[=<pattern>] ...` removes a tag, or
+  one pattern of it. Both check the tags as droidlock checks them when it reads the file, and
   write nothing when one of them is not valid. `untag` of a tag or a pattern that the file
   does not have is an error, so that a typing error does not pass for a removal. `tag` warns
   about a pattern that matches no resource that agents may use, which is often a typing error
-  in a serial number, and writes it all the same, because the device can come later. banksman
+  in a serial number, and writes it all the same, because the device can come later. droidlock
   refuses an inventory that a user other than the user and root owns, or that group or others
   can write to.
   `acquire` reads the machine again and grants only what is both allowed and present now
   (section 6). An entry that has gone is reported, not handed out. Counted kinds and kinds
   that list their instances need no inventory: the configuration that declares them is the
-  permission. `BANKSMAN_INVENTORY` changes the path for tests; when only `BANKSMAN_CONFIG`
+  permission. `DROIDLOCK_INVENTORY` changes the path for tests; when only `DROIDLOCK_CONFIG`
   is set, the inventory is next to that file.
 - **The `discover` hook** is a program and its arguments, run like `on_void` (section 5),
-  with `BANKSMAN_KIND` in its environment and 60 seconds to end. It prints one JSON
+  with `DROIDLOCK_KIND` in its environment and 60 seconds to end. It prints one JSON
   document:
 
   ```json
@@ -913,8 +913,8 @@ holdings apart (section 9).
   `schema` is the version of this format, now 1. `name` is a resource name. A fact name
   starts with a lowercase letter and has at most 32 lowercase letters, digits, and `_`, and a
   fact is a text of 1 to 128 characters without control characters, a whole number from
-  -10^9 to 10^9, or `true` or `false`. banksman leaves out a fact that breaks these rules, with
-  a note. banksman sets the attributes `kind`, `paid`, `account`, and `tag` itself
+  -10^9 to 10^9, or `true` or `false`. droidlock leaves out a fact that breaks these rules, with
+  a note. droidlock sets the attributes `kind`, `paid`, `account`, and `tag` itself
   (section 6), so a hook cannot make an instance look like one of another kind, like one that
   costs nothing, or like one with an allowed account. `running`
   tells whether the instance runs now.
@@ -936,19 +936,19 @@ holdings apart (section 9).
   and its accounts are not known yet. An AVD also runs when a process has the arguments
   `-avd <name>`, or an emulator program has the argument `@<name>`: adb does not list an
   emulator in the first seconds of its start, or one whose console port is outside the range
-  that adb scans. banksman reads each argument as the process got it, from `/proc` on Linux
+  that adb scans. droidlock reads each argument as the process got it, from `/proc` on Linux
   and from the kernel on macOS, so a shell whose script starts an emulator is not an emulator.
   An AVD that runs as several emulators, for example with `-read-only`, has no serial, because
-  banksman cannot tell which of them a lease has; a held lease keeps its own. For the only
-  emulator of an AVD that runs and that banksman does not know, the preset also reads the
+  droidlock cannot tell which of them a lease has; a held lease keeps its own. For the only
+  emulator of an AVD that runs and that droidlock does not know, the preset also reads the
   environment, from `/proc` on Linux and with the same call as the arguments on macOS, to find
   the agent process that started it (section 6). It reads no environment of an emulator that
-  banksman knows, and an environment that it cannot read, as of a process of another user or
-  inside a sandbox, names no agent. banksman uses only the pid variable of each agent from it.
+  droidlock knows, and an environment that it cannot read, as of a process of another user or
+  inside a sandbox, names no agent. droidlock uses only the pid variable of each agent from it.
   `preset = "android-device"` finds the physical devices that adb lists, with the facts
   `serial`, `manufacturer`, `model`, `codename`, `api`, `abi`, `form`, and `running`, which
   is always true, and their accounts. The facts are what the device gives: a Samsung phone
-  gives the model `SM-S926B`, not "Galaxy S24+". banksman ships no table of marketing names, and it does
+  gives the model `SM-S926B`, not "Galaxy S24+". droidlock ships no table of marketing names, and it does
   not read the device name in the settings, which a person can change and which often
   holds a personal name. The `form` is `tablet`, `watch`, or `tv` when the property
   `ro.build.characteristics` names it, and `phone` otherwise. The preset does not detect the
@@ -969,62 +969,62 @@ holdings apart (section 9).
   `avd_home` keys of the `[android]` table change them. The presets never read
   `$ANDROID_HOME` or `$ANDROID_AVD_HOME`, for the same reason as for the state directory.
   They only read, except for the starts on `--start`, and they declare no `on_void`.
-- **Emulators that banksman starts.** `acquire --start` (section 6) for an AVD that does not
+- **Emulators that droidlock starts.** `acquire --start` (section 6) for an AVD that does not
   run reads the process list again, and refuses to start an AVD whose emulator runs already.
   It chooses a console port: an even port from 5554 to 5584, the range in which adb finds
   emulators by itself, where nothing listens on the port or on the next one, the adb port.
   Under the lock of the lease store, it records the serial `emulator-<port>` in the lease,
   the first one that no held lease records. So two starts at the same time never get the
-  same port, and the serial is known before the boot. A program outside banksman, such as
+  same port, and the serial is known before the boot. A program outside droidlock, such as
   Android Studio, can still take the port first; the start then fails, because the console at
-  the port gives another AVD name, and never records a wrong serial. banksman runs
+  the port gives another AVD name, and never records a wrong serial. droidlock runs
   `<sdk>/emulator/emulator -avd <name> -port <port> <start_args>` in a session of its own, in
-  the directory `/`, with the SDK and the AVD home of banksman in `ANDROID_HOME`,
+  the directory `/`, with the SDK and the AVD home of droidlock in `ANDROID_HOME`,
   `ANDROID_SDK_ROOT`, and `ANDROID_AVD_HOME`, so the emulator outlives the command, finds the
   AVD that discovery found, and gets no Ctrl-C of the caller. The emulator command becomes the
-  emulator process, and banksman records its pid and start time at once. The lease is
+  emulator process, and droidlock records its pid and start time at once. The lease is
   `booting` until `sys.boot_completed` is `1` and the console at the port gives the name of the
   AVD, under the boot deadline. When the emulator ends before that, does not complete its boot
-  by the boot deadline, or the start is interrupted, banksman ends the emulator and gives the
+  by the boot deadline, or the start is interrupted, droidlock ends the emulator and gives the
   lease back. What the emulator prints goes to `<name>.log`, which each start begins again;
   when the emulator ends before its boot, the reason of the failed start names the last line of
   that log.
 
-  **The record.** `<kind>-emulators.json` lists the emulators that banksman knows: the ones that
+  **The record.** `<kind>-emulators.json` lists the emulators that droidlock knows: the ones that
   it started, and the ones that ran when a lease of their AVD ended (section 6), each with its
-  pid, its start time, the boot of the machine, whether banksman started it, and since when no
+  pid, its start time, the boot of the machine, whether droidlock started it, and since when no
   lease of its AVD has existed. An entry
   whose process has ended, or that belongs to an earlier boot, goes. An allowed AVD that runs
   is managed only while the emulator of its entry is its only emulator. So an AVD that also
   runs as another emulator, for example one with `-read-only` that a person started, is
-  unmanaged, and when an AVD runs as several emulators at the end of a lease, banksman records
+  unmanaged, and when an AVD runs as several emulators at the end of a lease, droidlock records
   none of them. The record and the logs are in the
-  emulator directory, `~/.local/state/banksman/emulator`, outside `/tmp`, because an emulator
-  can run for days; next to the state directory when only `BANKSMAN_STATE_DIR` is set; or in
-  `BANKSMAN_EMULATOR_DIR`. Without a record that banksman can read, no emulator counts as one
-  that banksman knows.
+  emulator directory, `~/.local/state/droidlock/emulator`, outside `/tmp`, because an emulator
+  can run for days; next to the state directory when only `DROIDLOCK_STATE_DIR` is set; or in
+  `DROIDLOCK_EMULATOR_DIR`. Without a record that droidlock can read, no emulator counts as one
+  that droidlock knows.
 
   **The end.** A release leaves the emulator running, and the next request gets it without a
-  start, unless the holder asks for the end with `release --end` (section 4). The reaper ends the emulator of a void lease only when the record says that banksman
+  start, unless the holder asks for the end with `release --end` (section 4). The reaper ends the emulator of a void lease only when the record says that droidlock
   started it, whichever lease it started it for: SIGTERM to the emulator process, SIGKILL when
   it still runs after 20 seconds, and the end confirmed by pid and start time. It never
   signals a process group, because an emulator can start the `netsimd` daemon in its group,
   and the other emulators use that daemon. When the emulator does not end, the lease is
   quarantined. A release with `--end` ends the emulator in the same way, and only when the
-  record says that banksman started it. An emulator that the holder started stays, and
-  banksman records it. An `acquire --start` that is killed in the middle, for example by the shell tool of an agent,
+  record says that droidlock started it. An emulator that the holder started stays, and
+  droidlock records it. An `acquire --start` that is killed in the middle, for example by the shell tool of an agent,
   leaves the lease `booting`. The tool can have ended the emulator too, because it can signal
   every process below the command. The lease is void as soon as that `acquire` has ended
   (section 3), and the next command ends the emulator if it still runs, and frees the AVD.
 
   **The free timeout.** Each emulator uses several GB of memory. With `free_timeout` (section 5),
-  the reaper also ends a free emulator that banksman started when no lease of its AVD has
+  the reaper also ends a free emulator that droidlock started when no lease of its AVD has
   existed for that time. The record keeps since when the AVD has no lease, in awake time: a
   release sets it, the reaper sets it when it finds no lease file of the AVD and the record has
   no time, for example after a forced release, and the reaper clears it when it finds a lease
   file of the AVD in any state. The reaper decides under the lock of the lease store, and in the
   same lock it writes a lease of its own for the AVD: a `draining` lease with the owner
-  `banksman`, no owner process, the serial of the emulator, the void reason `free_timeout`, and
+  `droidlock`, no owner process, the serial of the emulator, the void reason `free_timeout`, and
   itself in the fields that name a reaper. Only then does it end the emulator, as for a void
   lease, and run the `on_void` hook of the kind; then it deletes the lease. So a request during
   the end sees the AVD in use and waits instead of getting an emulator that ends, the adb guard
@@ -1033,7 +1033,7 @@ holdings apart (section 9).
   The end can still finish after the discovery of a request saw the emulator run and before the
   grant. The end of the reaper's lease then makes the request look again (section 3), and the
   next look starts the AVD on `--start`.
-  The free timeout never ends an emulator that banksman did not start. The log records the end
+  The free timeout never ends an emulator that droidlock did not start. The log records the end
   as a `reap` event with the reason `free_timeout`, and `status` shows no planned end: the
   reaper runs only at the start of a command, so a free emulator ends at the first command
   after its free timeout. To end free emulators also while no agent works, for example at
@@ -1050,52 +1050,52 @@ holdings apart (section 9).
   power manager also prints how long ago the input was, that value counts, because the uptime
   also counts the time in which the device itself slept. The uptime of the emulator stops while
   the machine sleeps, so the input age counts awake time, as the leases do (section 3). The
-  output is not a stable interface: an output without a value that banksman knows, an emulator
+  output is not a stable interface: an output without a value that droidlock knows, an emulator
   that boots, and an emulator that adb cannot reach give no fact, and a missing fact never
   counts as no input. The fact does not see adb use without input, such as an install,
   `logcat`, a file copy, or a screenshot. Under a lease, the lease covers that use, and an
   emulator that a person only watches looks unused. The discovery of `run` does not read the
   fact, so it costs nothing more there.
 
-  **The unused timeout.** With `unused_timeout` (section 5), `banksman reap` ends a running
+  **The unused timeout.** With `unused_timeout` (section 5), `droidlock reap` ends a running
   emulator of an allowed AVD when no lease of the AVD exists in any state, its input age is at
-  least the timeout, and banksman started it, or an agent started it outside banksman and that
+  least the timeout, and droidlock started it, or an agent started it outside droidlock and that
   agent process has ended (section 6), also when the emulator ran under a lease since. An
   emulator whose environment names no agent, such as one that a person started, stays, and so
   does one whose agent still runs, and one whose input age is not known. An AVD that runs as
   several emulators has no serial, so it stays too. The look runs adb, about 100 ms for each
-  emulator, so only `banksman reap` makes it, never the reap at the start of every other
+  emulator, so only `droidlock reap` makes it, never the reap at the start of every other
   command, and it asks adb nothing while no emulator of an allowed AVD runs, so that it does
   not start the adb server. It looks before it takes the lock of the lease store. Under the
   lock, it checks that the AVD still has no lease file and that the same emulator process runs,
   by pid and start time, records that process in the record of the emulators, and writes a
   `draining` lease of its own as for the free timeout, with the void reason `unused`. The
-  take-back ends the recorded process, also when banksman did not start it, and runs the
+  take-back ends the recorded process, also when droidlock did not start it, and runs the
   `on_void` hook of the kind. So a reaper that takes the lease over after another reaper ended
   in the middle ends that process and no other. The log records the end as a `reap` event
   with the reason `unused`. `status` shows no planned end, because any input moves it.
   `free_timeout` does not look at the input: it only reads a file, so it stays in every
-  command, and a banksman-started emulator that a person uses through its window is rare.
+  command, and a droidlock-started emulator that a person uses through its window is rare.
 
-  **The reap job.** The reaper runs only inside a banksman command, so on a quiet machine the
-  free timeout ends nothing, and the unused timeout needs `banksman reap`.
-  `banksman admin reap-agent` prints a job of the system that runs `banksman reap` every 5
-  minutes with the absolute path of the banksman that printed it, as the adb wrapper records
+  **The reap job.** The reaper runs only inside a droidlock command, so on a quiet machine the
+  free timeout ends nothing, and the unused timeout needs `droidlock reap`.
+  `droidlock admin reap-agent` prints a job of the system that runs `droidlock reap` every 5
+  minutes with the absolute path of the droidlock that printed it, as the adb wrapper records
   the adb that it runs (section 12). On macOS it is a launchd job with the label
-  `banksman.reap`, which the operator saves as `~/Library/LaunchAgents/banksman.reap.plist` and
+  `droidlock.reap`, which the operator saves as `~/Library/LaunchAgents/droidlock.reap.plist` and
   loads with `launchctl bootstrap gui/$(id -u) <file>`. It sets `RunAtLoad`, so that it runs
   at once when it is loaded, not only after the first 5 minutes, and `AbandonProcessGroup`, so
   that an adb server that the reap starts outlives the job. On other systems it is a crontab line.
-  banksman installs neither, and the operator saves the job again after an upgrade. The job
+  droidlock installs neither, and the operator saves the job again after an upgrade. The job
   runs `on_void` hooks with the `PATH` of launchd or cron, so a hook names its programs by
-  their full paths (section 5). `banksman admin doctor` checks the saved job (section 10). A
+  their full paths (section 5). `droidlock admin doctor` checks the saved job (section 10). A
   runner that reaps on its own schedule can run the job too: a second reap costs nothing.
 - **Remote devices.** `preset = "android-remote"` offers the physical devices of Android
   Device Streaming, a service that reserves a real device in a lab and forwards it to the
   local adb server as `localhost:<port>`. The `android` command line tool does that, and
-  banksman runs it from the path in `cli` of the `[android]` table, never from the `PATH`. The
+  droidlock runs it from the path in `cli` of the `[android]` table, never from the `PATH`. The
   kind is off unless the operator declares it and allows models in the inventory, and it is
-  paid by default (section 5). banksman never knows a price, an account, or a project of its
+  paid by default (section 5). droidlock never knows a price, an account, or a project of its
   own: the project is configuration.
 
   ```toml
@@ -1111,8 +1111,8 @@ holdings apart (section 9).
   ```
 
   `project` is valid only with this preset. Every call of the tool gets `--project` and
-  `--sdk` with the SDK of banksman, so that the tool and the daemon of each connection use
-  the same adb as banksman, never an adb from the `PATH`, which can be the wrapper of the
+  `--sdk` with the SDK of droidlock, so that the tool and the daemon of each connection use
+  the same adb as droidlock, never an adb from the `PATH`, which can be the wrapper of the
   adb guard or another version that restarts the adb server. `cli_state` in `[android]` is the
   directory where the tool keeps its files about connections, by default
   `~/.android/cli/remote-devices` in the home directory from the user database.
@@ -1127,19 +1127,19 @@ holdings apart (section 9).
   own facts instead, as for the `android-device` preset, except `codename` and `api`, which
   name the model, and the `form` of a foldable, which stays `foldable`. It also has
   `running`, `serial`, `handle` (the id of its reservation), and `ends` (when the reservation
-  ends, as a UTC time, when banksman knows it).
+  ends, as a UTC time, when droidlock knows it).
 
-  **No network in discovery.** `banksman admin discover --kind <kind>` runs
+  **No network in discovery.** `droidlock admin discover --kind <kind>` runs
   `android device remote models`, saves the catalogue of models as `<kind>-catalogue.json` in
   the remote directory, shows the live reservations of the account as notes, and then works as
-  for every kind. The remote directory is `~/.local/state/banksman/remote`, outside `/tmp`, as
-  the log; next to the state directory when only `BANKSMAN_STATE_DIR` is set; or
-  `BANKSMAN_REMOTE_DIR`. Without a catalogue, the kind has no instances, and agents see that
-  only the operator can fetch it; `banksman admin doctor` gives the command. `status` shows how
+  for every kind. The remote directory is `~/.local/state/droidlock/remote`, outside `/tmp`, as
+  the log; next to the state directory when only `DROIDLOCK_STATE_DIR` is set; or
+  `DROIDLOCK_REMOTE_DIR`. Without a catalogue, the kind has no instances, and agents see that
+  only the operator can fetch it; `droidlock admin doctor` gives the command. `status` shows how
   old the catalogue is. Every other command reads
   only local sources: the catalogue; the properties file `active-connections.properties` in
   `cli_state`, where the daemon of each live connection writes its reservation and its port;
-  `adb devices -l`, which confirms the port; and `<kind>-sessions.json`, banksman's own record
+  `adb devices -l`, which confirms the port; and `<kind>-sessions.json`, droidlock's own record
   of the reservations that it started or adopted. A live port maps to its model through that
   record, or else through `getprop` on the device. The codename of a device of a partner lab is
   not a property of the device, so only the record maps it; otherwise the device is reported
@@ -1148,19 +1148,19 @@ holdings apart (section 9).
   **The start.** `acquire --start` (section 6) for a model that does not run lists the live
   reservations of the account, then runs `android device remote create <codename>/<api>
   --connect`, which reserves the device, waits until it is active, and connects it, in about
-  40 seconds. As soon as the tool prints the id, banksman records it in its file and in the
+  40 seconds. As soon as the tool prints the id, droidlock records it in its file and in the
   lease, so a take-back can end the reservation also when the `acquire` is killed in the
   middle. A reservation that the account already had, or that was live on this machine
-  before, is adopted: the tool connects it and prints the same text, and banksman does not
-  record it as one that it created, unless it created it earlier itself. banksman then extends the reservation to the hard
+  before, is adopted: the tool connects it and prints the same text, and droidlock does not
+  record it as one that it created, unless it created it earlier itself. droidlock then extends the reservation to the hard
   deadline of the lease, records the serial, waits until adb lists the device, and marks the
   lease ready. The service caps a reservation at 3 hours after its creation without an error,
-  so banksman records the end that it got. When a step after the id fails, banksman removes a
+  so droidlock records the end that it got. When a step after the id fails, droidlock removes a
   reservation that it created, and the lease is given back.
 
   **The connection.** The daemon of a connection ends when adb drops it, for example after
   `adb kill-server`, `adb disconnect`, or a restart of the machine, and it does not connect
-  again. When `banksman run`, or `acquire --lease`, finds a lease with a handle and no live
+  again. When `droidlock run`, or `acquire --lease`, finds a lease with a handle and no live
   port, it runs `android device remote connect <id>`, which takes about 3 seconds and gives a
   new port, and records the new serial. When the reservation has ended, `run` fails before its
   command, and the holder releases the lease.
@@ -1172,32 +1172,32 @@ holdings apart (section 9).
   choice of the worktree that used it (section 6), so that it does not pay for a second
   reservation. A new handle means a new device, so `PREVIOUS` is then `other`. A start that
   adopts a reservation prints `STARTED=false` (section 6). A holder that
-  does not come back soon releases with `--end` (section 4): banksman then removes the
+  does not come back soon releases with `--end` (section 4): droidlock then removes the
   reservation when it created it, and keeps a reservation that it adopted. The reaper ends
-  only what banksman started: for a
-  void lease whose handle the record lists as created by banksman, it runs
+  only what droidlock started: for a
+  void lease whose handle the record lists as created by droidlock, it runs
   `android device remote remove <id>`. A reservation that has ended already counts as gone.
-  A live connection whose reservation is not in banksman's record is unmanaged (section 6).
+  A live connection whose reservation is not in droidlock's record is unmanaged (section 6).
   When a lease of a model ends, by a release or a take-back, and the lease records the id of a
-  reservation that the record does not have, banksman records it as one that it did not
+  reservation that the record does not have, droidlock records it as one that it did not
   create: the holder reserved the model by hand.
-  The holder can extend a reservation by hand with `BANKSMAN_HANDLE`, so the end that banksman
+  The holder can extend a reservation by hand with `DROIDLOCK_HANDLE`, so the end that droidlock
   recorded can be too early: only `remove` confirms that a reservation has ended, and the record
-  stays 3 hours after banksman first recorded the reservation. A reservation that nothing takes
+  stays 3 hours after droidlock first recorded the reservation. A reservation that nothing takes
   back, for example after a restart that emptied `/tmp`, ends by itself, at the latest 3 hours
   after its creation.
 
-  The tool prints local times such as `9:56 AM` without a date; banksman takes the next such
+  The tool prints local times such as `9:56 AM` without a date; droidlock takes the next such
   time, and records no end when it cannot read one. Everything that the tool prints, and every
   value in its files, is untrusted, and checked as discovered values are.
-- **Identifiers only.** For accounts, banksman stores addresses, never credentials. Reading
+- **Identifiers only.** For accounts, droidlock stores addresses, never credentials. Reading
   the accounts on an Android device depends on `dumpsys account` output, which is not a
   stable interface. When that output has no list of accounts, the accounts are not known,
-  and banksman says so. The presets keep only accounts of type `com.google`.
+  and droidlock says so. The presets keep only accounts of type `com.google`.
 
 ## 9. Holder identity
 
-A person at the console, and other agents, must see who holds a resource and why. banksman
+A person at the console, and other agents, must see who holds a resource and why. droidlock
 records the holder at acquire time from facts that every caller has, so it works the same
 for any agent and for a person at a terminal.
 
@@ -1212,7 +1212,7 @@ for any agent and for a person at a terminal.
 A command can leave the process tree of its agent: a script that starts a test runner with
 `nohup` or in a session of its own, or a background job whose shell has ended. The init process
 adopts it, and no agent is in its ancestry. But it keeps the environment that it got from the
-agent, and an agent can give the pid of its agent process there. So banksman reads the pid
+agent, and an agent can give the pid of its agent process there. So droidlock reads the pid
 variable of the agent from its own environment, and the process that it names counts as the
 agent process when that process runs, its program is the agent that sets the variable and is in
 `agents`, and it started no later than the caller and each of its ancestors below the nearest
@@ -1224,7 +1224,7 @@ the adb guard (section 12) find the agent process in the same way. The map of va
 in, as
 for the session: only `claude` sets a pid variable, and Codex does not.
 
-- The process list that banksman reads already has the process, so the variable costs no more
+- The process list that droidlock reads already has the process, so the variable costs no more
   reads, and a person at a terminal, who has no such variable, gets the same result as before.
 - The checks keep a value that is invented or stale from naming a process that is not that
   agent. The processes from the caller up to the nearest ancestor that it shares with the agent
@@ -1237,7 +1237,7 @@ for the session: only `claude` sets a pid variable, and Codex does not.
   can set the variable itself, as it can pass `--owner-pid`.
 - A long-lived process, such as a daemon that a command of an agent started, keeps the variable
   of that agent, so its commands act for that agent while that agent runs.
-- The same rule finds the agent process that started an emulator outside banksman, with the
+- The same rule finds the agent process that started an emulator outside droidlock, with the
   environment of the emulator in place of the caller's (section 6). When the variable names a
   known agent whose process no longer runs, or a process that started after the emulator and
   so got the pid after the agent ended, `status` shows that this agent has ended.
@@ -1264,9 +1264,9 @@ agent, through its own agent process.
   process of every lease of the holding, also of a lease that the request does not name, so a
   lease survives a restart of the agent. A lease whose owner process still runs
   and started the caller keeps that owner, also for `acquire --lease`: the caller works within
-  the life of that process. So a script that `banksman run --where` runs cannot move the lease
+  the life of that process. So a script that `droidlock run --where` runs cannot move the lease
   of the run to the agent, and the lease still ends with the run. A script that has left the
-  process tree of the run counts as started by it when its `BANKSMAN_LEASE` names a lease of the
+  process tree of the run counts as started by it when its `DROIDLOCK_LEASE` names a lease of the
   holding.
 - `release --all` gives back only the leases whose owner process is the caller's agent
   process, or that its session continues (see below), so it acts for one agent. A subagent
@@ -1284,10 +1284,10 @@ agent, through its own agent process.
   the new process. An adb call uses the holding at once and touches it, but records no owner
   process (section 12).
   - The owner process must have ended. A lease of the session whose owner process runs stays
-    with that process: the lease of `banksman run --where`, or of a build with `--owner-pid`,
+    with that process: the lease of `droidlock run --where`, or of a build with `--owner-pid`,
     records the session of the agent, and it must still end with its own process. Otherwise a
     `release --all` of the agent would give back the build slot of a build that still runs.
-  - banksman does not know the session of a process that the caller names, so with
+  - droidlock does not know the session of a process that the caller names, so with
     `--owner-pid`, the pid alone counts.
   - The grace period stays. A lease whose owner process has ended is void after the grace
     period without a touch, also when its session can still come back (section 3). A device
@@ -1307,12 +1307,12 @@ agent, through its own agent process.
   the caller's agent process that has this label, as `--lease` keeps the holding of a lease
   id, and otherwise starts a holding with the label. `run`, `touch`, and `release` take
   `--holding` instead of `--lease`; `run --holding` runs the command under every lease of the
-  holding, or under those that `--resource` names (section 4). `banksman held` lists the held leases of the agent process, with
+  holding, or under those that `--resource` names (section 4). `droidlock held` lists the held leases of the agent process, with
   their labels, lease ids, resources, and serials, and the adb calls of the agent process that
   the adb guard refused or warned about in the last 15 minutes (section 12). The label is looked
   up under the lock of the lease store, so two requests of one agent process with the same label
   never start two holdings.
-- The caller chooses the label, and banksman does not derive it. banksman cannot tell the
+- The caller chooses the label, and droidlock does not derive it. droidlock cannot tell the
   subagents of one session apart: in Claude Code and in Codex, they run their commands in one
   agent process (section 17). So two subagents that give the same label share one holding,
   and so one device. A label names the task, such as `login-tests`, and the guide for agents
@@ -1332,10 +1332,10 @@ agent, through its own agent process.
 - After a restart of the agent, a label finds its holding in the session that continues it, as
   for `release --all`. For an agent without a session, it finds it only after a touch with a
   lease id has recorded the new agent process. When the new process has two holdings with one
-  label, for example after such a touch, banksman refuses the label and names a lease of each
+  label, for example after such a touch, droidlock refuses the label and names a lease of each
   holding, instead of choosing one.
 
-- banksman reads the branch from the `HEAD` file of the worktree, and runs no `git`
+- droidlock reads the branch from the `HEAD` file of the worktree, and runs no `git`
   process. A detached `HEAD` has no branch, so the directory name is the fallback.
 - The `[holder]` table of the configuration sets `agents`, by default
   `["claude", "codex"]`, and `issue_pattern`, a regular expression that by default finds ids
@@ -1346,8 +1346,8 @@ agent, through its own agent process.
   and starts with a letter, a digit, or `#`.
   A branch name is text that anybody can choose, so a match that is not a valid issue id is
   not used, and an explicit `--issue` that is not valid is an error.
-- `banksman whoami` shows the holder that banksman would record for a lease taken from the
-  current directory. It is the quick check that banksman finds the agent inside a given
+- `droidlock whoami` shows the holder that droidlock would record for a lease taken from the
+  current directory. It is the quick check that droidlock finds the agent inside a given
   agent app.
 
 The caller adds only a purpose (`--for`) and an expected hold time (`--expect`, which a
@@ -1362,15 +1362,15 @@ agent, the issue, and the session, and the purpose only with `--verbose`.
 
 ## 10. Status, queries, and history
 
-- `banksman status` prints one table with every resource that agents may use, free ones
+- `droidlock status` prints one table with every resource that agents may use, free ones
   included, and every resource that has a lease file: resource, kind, serial, form and API level,
   the model with its manufacturer, the tags of the operator, state, since, last use, the three
   "free by" values, the accounts of the lease, and the holder. The model and the tags let an
   agent find the device that a person names (section 8). The last use of a resource without a
   lease is the time of the last input of an emulator that runs (section 8), as the time of day
   that it was if the machine did not sleep since. The state is `free`, `unmanaged` for an instance without a lease that runs but that
-  banksman did not start (section 6), with the agent process that started it in the holder
-  column when banksman finds one, `booting`, `ready`, `draining`, `quarantined`, `absent` for an
+  droidlock did not start (section 6), with the agent process that started it in the holder
+  column when droidlock finds one, `booting`, `ready`, `draining`, `quarantined`, `absent` for an
   allowed instance that discovery does not find now, or `unreadable` for a lease file that
   cannot be read. An instance that discovery finds but that the inventory does not allow is
   never shown, also not to agents, because it can be personal. `status` runs discovery, so
@@ -1379,17 +1379,17 @@ agent, the issue, and the session, and the purpose only with `--verbose`.
   finds. Under the table, it shows why the discovery of a
   kind failed, and how many other notes the discovery has. Those notes can name an instance
   that agents may not use, such as a personal phone that is not authorized, so the commands
-  for agents, `status` and `acquire`, never show their text; `banksman admin discover` and
-  `banksman admin doctor` do. What `status` and `acquire` say names no command of the operator,
+  for agents, `status` and `acquire`, never show their text; `droidlock admin discover` and
+  `droidlock admin doctor` do. What `status` and `acquire` say names no command of the operator,
   for any caller: it says only that the operator sees more, or can act. An agent would read
   such a command as its next step, and the JSON of `status` is the same for every caller.
-- `banksman watch` shows the same table again every 5 seconds, or at `--interval`. Each
+- `droidlock watch` shows the same table again every 5 seconds, or at `--interval`. Each
   refresh reaps, reads the configuration again, and runs discovery. An error is shown in
   place of the table, and the next refresh tries again.
-- `banksman status --json` carries the same data for agents and other tools: for each
+- `droidlock status --json` carries the same data for agents and other tools: for each
   resource its kind, its state, whether it is present now, whether it is paid, its serial, the
   facts `form`, `api`, `manufacturer`, `model`, and `input_age`, its tags, its lease, for a remote device its reservation
-  (`handle`) and when it ends (`ends`), for an emulator that banksman did not start the agent
+  (`handle`) and when it ends (`ends`), for an emulator that droidlock did not start the agent
   that started it (`started_by`), and `error` for a lease file that cannot be read;
   and `notes` for the whole answer. The purpose and the label of the holding only with
   `--verbose` (section 9).
@@ -1406,14 +1406,14 @@ agent, the issue, and the session, and the purpose only with `--verbose`.
   and as seconds from now (`in`), which is negative for an expected time that has passed. A
   draining lease has no "free by" values: it is free when its scripts end, and the JSON gives
   its drain deadline instead.
-- `banksman log` shows the history of acquire, release, void, reap, quarantine, and forced
+- `droidlock log` shows the history of acquire, release, void, reap, quarantine, and forced
   release events, with the holder, and the `guard` events of the adb calls that the adb guard
   refused or let run with a warning (section 12). With `--since` and `--resource`, it answers
   "who held this device at 3 a.m.?". `--event` shows only the events of one kind, and
   `--count` groups the events by event, action, reason, resource, worktree, and agent, and
   shows how many each group has, when the first and the last happened, and the adb commands and
-  the serials of a group of guard events. So `banksman log --event guard --count` lists the
-  flows that still use devices without banksman, one line for each worktree, agent, and device,
+  the serials of a group of guard events. So `droidlock log --event guard --count` lists the
+  flows that still use devices without droidlock, one line for each worktree, agent, and device,
   however many adb calls they make. The serial does not make a group of its own: a physical
   device has one serial over USB and another over Wi-Fi, and an emulator gets another serial
   when it starts again. The JSON of a group has its serials in `serials`, and the serial of its
@@ -1421,34 +1421,34 @@ agent, the issue, and the session, and the purpose only with `--verbose`.
   time between two touches, both in awake time. They are the data for tuning the hard cap and
   the idle timeout. Behind the adb guard, a device call of the holder is a touch too
   (section 12), so for such a holder the longest time between two touches is the longest time
-  without a banksman call and without a device call. A quarantine records its problem, such
+  without a droidlock call and without a device call. A quarantine records its problem, such
   as why the take-back of its instance failed, or the scripts that still ran at the
   drain deadline and whether stopping was on for the kind, so that an operator can see what
   the reaper would have stopped before turning `stop = true` on (section 4). The end of a free
   emulator after its free timeout is a reap with the reason `free_timeout` and the holder
-  `banksman`, and the end of an emulator after its unused timeout is a reap with the reason
-  `unused` (section 8). A release says with `end` whether banksman ends the instance, and that
+  `droidlock`, and the end of an emulator after its unused timeout is a reap with the reason
+  `unused` (section 8). A release says with `end` whether droidlock ends the instance, and that
   end is a reap with the reason `released_end` (section 4).
-- **The log file** is `~/.local/state/banksman/log.jsonl`, with the home directory from the
+- **The log file** is `~/.local/state/droidlock/log.jsonl`, with the home directory from the
   user database. It is outside `/tmp`, as the quarantines are, because the history must
   outlive restarts and cleaners of temporary files. It has one JSON object for each event,
-  each with the output schema number (section 14), and banksman adds to it only under the
+  each with the output schema number (section 14), and droidlock adds to it only under the
   lock of the lease store. The adb guard takes that lock only to add an event, or for a touch
-  that is due, and waits for it for half a second at most (section 12). At 10 MB, banksman
+  that is due, and waits for it for half a second at most (section 12). At 10 MB, droidlock
   starts a new file and keeps the earlier one as `log.jsonl.1`. When the log cannot be written,
   the command still does its work
   and prints a warning: the change to the lease is already written. `log` leaves out a line
   that is not a valid event, and says how many it left out. It also reads the lines of an
   earlier output schema whose events it knows, so an upgrade does not hide the history.
-  `BANKSMAN_LOG` changes the path for tests; when only `BANKSMAN_STATE_DIR` is set, the log is
+  `DROIDLOCK_LOG` changes the path for tests; when only `DROIDLOCK_STATE_DIR` is set, the log is
   next to that directory.
-- **The trace** is for the operator: it shows, after the fact, what banksman saw and decided,
-  which the log does not keep. For example, when an agent reports that banksman gave it nothing,
+- **The trace** is for the operator: it shows, after the fact, what droidlock saw and decided,
+  which the log does not keep. For example, when an agent reports that droidlock gave it nothing,
   the log shows the leases, but not what discovery found or why the request skipped each
   resource. With `trace = true` in the `[log]` table of the configuration, which is off by
-  default, every command adds one line of JSON to `~/.local/state/banksman/trace.jsonl`, and so
+  default, every command adds one line of JSON to `~/.local/state/droidlock/trace.jsonl`, and so
   does the adb guard for every adb call, also for a call that it lets run (section 12).
-  `banksman admin doctor` adds no line, because it changes nothing. A line has a schema of its
+  `droidlock admin doctor` adds no line, because it changes nothing. A line has a schema of its
   own (section 14), in `schema`, and these fields: `version`; `at`, the wall time of the start;
   `pid`; `command`, the arguments; `caller`, the holder that the command would record, with
   `owner`, `owner_pid`, `agent`, `issue`, and `session`; `status`, the exit status, or null when
@@ -1484,23 +1484,23 @@ agent, the issue, and the session, and the purpose only with `--verbose`.
   line of the process that continues the start of `acquire --no-wait` (section 6): that process
   writes a line of its own, with the pid of its `acquire` in `continues`, and its `error` is the
   only place where the error of such a start is kept. Every text in a line has no control
-  characters. banksman adds a line with one write call, without the lock of the lease store,
+  characters. droidlock adds a line with one write call, without the lock of the lease store,
   because the guard writes a line before every adb call and its fast path takes no lock. At
-  10 MB, banksman starts a new file under the lock and keeps the earlier one as
+  10 MB, droidlock starts a new file under the lock and keeps the earlier one as
   `trace.jsonl.1`. A trace that cannot be written changes nothing: the command still does its
   work, and the guard still decides, and the command says once on standard error that it is not
   in the trace. No command reads the trace, so a person reads it with `jq`, for example
-  `jq 'select(.status != 0)' ~/.local/state/banksman/trace.jsonl`. A reader that shows the
+  `jq 'select(.status != 0)' ~/.local/state/droidlock/trace.jsonl`. A reader that shows the
   commands of the last minutes with their steps can come later, when the use shows what an
   operator looks for most. When the trace is off, a command only reads the configuration once
   more. When it is on, a command also reads the process list once more, for its caller, which
   took about 35 ms on the Mac where it was measured. The guard does not: its caller has the
   agent only when its decision read the process list, and on that Mac, the trace added no
-  measurable time to an adb call. `BANKSMAN_TRACE` changes the path for tests; when only
-  `BANKSMAN_STATE_DIR` is set, the trace is next to that directory.
-- `banksman admin doctor` checks an install for the operator, and changes nothing. Each check is
+  measurable time to an adb call. `DROIDLOCK_TRACE` changes the path for tests; when only
+  `DROIDLOCK_STATE_DIR` is set, the trace is next to that directory.
+- `droidlock admin doctor` checks an install for the operator, and changes nothing. Each check is
   `ok`, `warn`, `fail`, or `skip`, and the command exits with status 1 when a check fails. It
-  checks the Python version; which banksman runs, and whether it is the first `banksman` in an
+  checks the Python version; which droidlock runs, and whether it is the first `droidlock` in an
   absolute directory of the `PATH`, as the adb wrapper and the Gradle scripts find it; that the
   configuration loads; that the inventory exists when a kind is discovered, and which allowed
   instances discovery finds now, without the accounts, with the notes of the discovery; that the
@@ -1510,9 +1510,9 @@ agent, the issue, and the session, and the purpose only with `--verbose`.
   `[guard]` sets `strict` (section 12);
   that the saved adb wrapper, the Gradle files of the build slots (section 11) and of the adb
   guard (section 12), and the guide for agents saved
-  as a skill in `~/.claude/skills/banksman/SKILL.md` and `~/.codex/skills/banksman/SKILL.md` are
-  what the installed banksman prints; that the reap job (section 8) is what banksman prints for
-  the banksman that it runs, that this program exists, that it is the banksman that runs the
+  as a skill in `~/.claude/skills/droidlock/SKILL.md` and `~/.codex/skills/droidlock/SKILL.md` are
+  what the installed droidlock prints; that the reap job (section 8) is what droidlock prints for
+  the droidlock that it runs, that this program exists, that it is the droidlock that runs the
   doctor, and that launchd has loaded it, or, when no job is saved, a warning when a kind has
   `free_timeout` or `unused_timeout`; that the state directory, the quarantine directory, the
   log, and the record of lease ends belong to the user and can be written; whether the trace is
@@ -1530,16 +1530,16 @@ agent, the issue, and the session, and the purpose only with `--verbose`.
   says that it is not checked. A missing
   inventory is a failure when a kind is discovered, because agents then get no instance of it. A
   file at the place where the setup saves the adb wrapper is the saved wrapper, also when it is
-  empty: the redirection of a save empties the file before banksman runs, so a save that failed
+  empty: the redirection of a save empties the file before droidlock runs, so a save that failed
   leaves an empty `adb`, which does nothing. For a failure or a warning, the doctor gives the
-  command or the step that repairs it, such as `banksman admin discover --kind <kind>` when the
+  command or the step that repairs it, such as `droidlock admin discover --kind <kind>` when the
   discovery of a remote kind fails. It does not reap, creates no directory, writes no log and
   no trace, and calls no network. It runs discovery without the accounts, `adb version`, `adb devices
   -l`, and `launchctl print` on macOS or `crontab -l` elsewhere, and none of them changes
   anything. The doctor sees the `PATH` and the home directory of
   its own shell, which can differ from those of the agents. `--json` prints each check with
   `check`, `status`, `detail`, and `fix`.
-- Not implemented yet: `banksman explain --where ...` answers the question "can I get one
+- Not implemented yet: `droidlock explain --where ...` answers the question "can I get one
   now?". For each matching resource it says free, held by whom and until when, not
   permitted, not present, or quarantined, and it gives the caller's place in the queue. An
   agent can then decide to wait or to do something else. The queue of the callers that wait
@@ -1548,7 +1548,7 @@ agent, the issue, and the session, and the purpose only with `--verbose`.
 ## 11. Optional: build slots for Gradle
 
 This section is an example of a counted kind for a resource that is not a device. Build slots
-are not part of the device setup, and a project that uses banksman for devices and emulators
+are not part of the device setup, and a project that uses droidlock for devices and emulators
 does not need them. Set them up only when the operator wants to limit parallel Gradle builds
 on the machine.
 
@@ -1557,15 +1557,15 @@ kind in the same pool, and a Gradle init script makes every Gradle build of the 
 while it runs. So a build that an agent starts directly is covered too, not only the
 project's own build script.
 
-- **Setup.** The setup has two files. `banksman admin gradle-init` prints the init script,
-  and `banksman admin gradle-init --build-slot` prints the build-slot part, which the init
+- **Setup.** The setup has two files. `droidlock admin gradle-init` prints the init script,
+  and `droidlock admin gradle-init --build-slot` prints the build-slot part, which the init
   script applies and which takes and gives back the slot. The operator saves both files, and
   declares the kind `build` in the configuration:
 
   ```sh
-  banksman admin gradle-init > ~/.gradle/init.d/banksman-build-slot.gradle
-  mkdir -p ~/.gradle/banksman
-  banksman admin gradle-init --build-slot > ~/.gradle/banksman/build-slot.gradle
+  droidlock admin gradle-init > ~/.gradle/init.d/droidlock-build-slot.gradle
+  mkdir -p ~/.gradle/droidlock
+  droidlock admin gradle-init --build-slot > ~/.gradle/droidlock/build-slot.gradle
   ```
 
   ```toml
@@ -1575,19 +1575,19 @@ project's own build script.
   idle_timeout = "off"
   ```
 
-  banksman does not write the files itself, because `~/.gradle` belongs to Gradle and to the
-  operator. After an upgrade of banksman, the operator saves both files again;
-  `banksman admin doctor` shows a saved file that differs from what banksman prints now, and
+  droidlock does not write the files itself, because `~/.gradle` belongs to Gradle and to the
+  operator. After an upgrade of droidlock, the operator saves both files again;
+  `droidlock admin doctor` shows a saved file that differs from what droidlock prints now, and
   an init script without the build-slot part or without `[kinds.build]`. The build-slot
   part is outside `init.d`, because Gradle applies every file in `init.d`. When the build-slot
   part is missing, every build fails with a message that gives the command that saves it.
-  Without `banksman` on the `PATH` of the build, the build-slot part does nothing. It looks
+  Without `droidlock` on the `PATH` of the build, the build-slot part does nothing. It looks
   only in absolute directories of the `PATH`, so a file in a project cannot stand in for
-  `banksman`.
+  `droidlock`.
 - **Gradle versions.** The init script applies to every build of the user, also in projects
-  on an old Gradle that have nothing to do with banksman, so it must work on every version.
+  on an old Gradle that have nothing to do with droidlock, so it must work on every version.
   It applies the build-slot part only on Gradle 7.4 and later. On an older Gradle, the build
-  runs as it does without banksman, and the init script logs one line at the info level, so
+  runs as it does without droidlock, and the init script logs one line at the info level, so
   the console of a normal build does not change. Gradle compiles a whole script before it
   runs any of it, and the build-slot part uses APIs that Gradle 6.2 added, so the init script
   uses only APIs that old versions also have. Gradle 6.5 to 7.3 also refuse to read a value
@@ -1599,12 +1599,12 @@ project's own build script.
   build that it runs. With `owner_grace = "0s"`, the slot is free as soon as that process
   ends, for example when the daemon crashes, and with `idle_timeout = "off"` no touch loop is
   needed. At the hard cap, the slot is free again, also when the build still runs: a hung
-  build must not hold a slot forever, and banksman does not stop it. Until such a build ends,
+  build must not hold a slot forever, and droidlock does not stop it. Until such a build ends,
   one more build than the slots can run. The holder is the worktree of the directory where the
   build started, and the purpose is `gradle` and the requested tasks.
 - **When the build starts**, the build-slot part runs
-  `banksman release --all --owner-pid <pid>`, and then
-  `banksman acquire --where kind=build --owner-pid <pid> --wait 30m`. It does this in a
+  `droidlock release --all --owner-pid <pid>`, and then
+  `droidlock acquire --where kind=build --owner-pid <pid> --wait 30m`. It does this in a
   Gradle `ValueSource`: an init script, and a script that it applies, do not run when Gradle
   reuses the configuration cache, but Gradle runs their value sources again before it reuses
   an entry, before any task. The value never changes, so it never makes an entry stale. A
@@ -1613,7 +1613,7 @@ project's own build script.
   build-slot part keeps no lease id: it first gives back any slot that its process still
   holds.
 - **When the build ends**, also when it fails, a Gradle build service of the build-slot part
-  runs `banksman release --all --owner-pid <pid>`. A release that fails does not fail the
+  runs `droidlock release --all --owner-pid <pid>`. A release that fails does not fail the
   build: the next build of the same daemon gives the slot back, and the end of the daemon
   frees it. The same is true for a build that runs no task while Gradle reuses the
   configuration cache, for example with `--dry-run`: Gradle creates the build service then
@@ -1622,11 +1622,11 @@ project's own build script.
   `FlowAction`, is incubating and needs Gradle 8.1, and a change in Gradle would then fail
   every build of the user.
 - **Waiting.** A build waits for a free slot for 30 minutes, or for the Gradle property
-  `banksman.buildSlotWait`, such as `45m`, for example in `~/.gradle/gradle.properties`. While
+  `droidlock.buildSlotWait`, such as `45m`, for example in `~/.gradle/gradle.properties`. While
   it waits, its console shows the line that `acquire` prints when it starts to wait
-  (section 6), and `banksman status` shows who holds the slots. When the wait ends, the build
+  (section 6), and `droidlock status` shows who holds the slots. When the wait ends, the build
   fails with a message that says that this is a limit of the machine, not a failure of the
-  build. A caller should treat it as an infrastructure problem. Any other error of banksman,
+  build. A caller should treat it as an infrastructure problem. Any other error of droidlock,
   such as a configuration without the kind `build`, fails the build too, because a build that
   ignores the slots uses the memory that they protect.
 - **Limits.** Gradle cannot interrupt a build that waits in a value source. When its client
@@ -1644,35 +1644,35 @@ project's own build script.
 
 Fencing covers the scripts that register with a lease (section 4). A device command that does
 not register is not fenced: an agent that types `adb -s <serial> install ...`, a script of a
-project that does not use banksman yet, or a skill that the project has not changed. The adb
+project that does not use droidlock yet, or a skill that the project has not changed. The adb
 guard refuses such a command when another holding leases the device. Like the build slots, it
 is a setup of the operator, and a project needs nothing for it.
 
-- **Setup.** `banksman admin adb-shim` prints a small `sh` wrapper. The operator saves it as
+- **Setup.** `droidlock admin adb-shim` prints a small `sh` wrapper. The operator saves it as
   `adb` in a directory of its own, and puts that directory first on the `PATH` of the agents,
   before the Android SDK:
 
   ```sh
-  mkdir -p ~/.local/share/banksman/bin
-  banksman admin adb-shim > ~/.local/share/banksman/bin/adb
-  chmod +x ~/.local/share/banksman/bin/adb
+  mkdir -p ~/.local/share/droidlock/bin
+  droidlock admin adb-shim > ~/.local/share/droidlock/bin/adb
+  chmod +x ~/.local/share/droidlock/bin/adb
   ```
 
-  For every call, the wrapper runs `banksman guard adb --fallback-adb <saved adb> -- <arguments>`
+  For every call, the wrapper runs `droidlock guard adb --fallback-adb <saved adb> -- <arguments>`
   as a child process that only decides: with exit status 0, it prints the path of the adb to
   run, and with exit status 3, it refuses the call. The wrapper then runs that adb in its own
   place, with the pid, the arguments, the terminal, and the environment of the call, and with
-  `BANKSMAN_GUARD=1` added. The adb server that a call starts keeps that variable, and nothing
+  `DROIDLOCK_GUARD=1` added. The adb server that a call starts keeps that variable, and nothing
   reads it. The adb is the adb of the Android SDK of the configuration (section 8). When the
   configuration names no `sdk`, or cannot be read, it is the adb that the wrapper saved when
-  banksman printed it, because the default SDK can be missing, or have an adb of another version,
+  droidlock printed it, because the default SDK can be missing, or have an adb of another version,
   which would restart the adb server. It is never an adb from the `PATH`. When the adb of the SDK
-  is a wrapper itself, that wrapper sees `BANKSMAN_GUARD` and stops, so the two never run each
-  other without end. The wrapper uses only a `banksman` in an absolute directory of the
-  `PATH`, so a file in a project cannot stand in for it. banksman does not install the wrapper
-  itself: the operator chooses where it goes. After an upgrade of banksman, or a change of `sdk`
-  in `[android]`, the operator saves it again. `banksman admin doctor` shows a saved wrapper
-  that differs from what banksman prints now, or that runs another adb than the configuration,
+  is a wrapper itself, that wrapper sees `DROIDLOCK_GUARD` and stops, so the two never run each
+  other without end. The wrapper uses only a `droidlock` in an absolute directory of the
+  `PATH`, so a file in a project cannot stand in for it. droidlock does not install the wrapper
+  itself: the operator chooses where it goes. After an upgrade of droidlock, or a change of `sdk`
+  in `[android]`, the operator saves it again. `droidlock admin doctor` shows a saved wrapper
+  that differs from what droidlock prints now, or that runs another adb than the configuration,
   and a wrapper that comes after another `adb` on the `PATH`. A wrapper on the `PATH` is better
   than a hook of one agent that runs before each shell command: it also sees the adb calls
   inside scripts, and it works the same for every agent.
@@ -1699,46 +1699,46 @@ is a setup of the operator, and a project needs nothing for it.
   - The caller has no agent process (section 9): none is above it, and its environment names
     none, for example for a person in a terminal.
   - The device has no lease, and the guard is not strict.
-  - The lease is held, and its holding is the caller's: `BANKSMAN_LEASE` names a lease of the
-    holding, as `banksman run` sets it, or the owner process of a lease of the holding is above
+  - The lease is held, and its holding is the caller's: `DROIDLOCK_LEASE` names a lease of the
+    holding, as `droidlock run` sets it, or the owner process of a lease of the holding is above
     the caller, or is the agent process that the environment of the caller names, or the session
     of the caller's agent process continues a lease of the holding (section 9). So a script
     that has left the process tree of its agent can use the devices of its agent, and is refused
     on the device of another holder, and after a restart of the agent, the new agent process of
     the session uses the devices of the earlier one at once.
-  - The banksman process that the lease names is above the caller: the `acquire` that resets
+  - The droidlock process that the lease names is above the caller: the `acquire` that resets
     the instance, or the reaper that takes it back. Their hooks act on the device, and a reaper
     can run inside a command of another agent (section 5).
 
   A held lease of the caller's holding counts only while it is valid. The guard does not reap,
   so a lease file can still say that a lease is held after the lease became void, for example
-  after its idle timeout while no banksman command ran, until the next command takes it back. So
+  after its idle timeout while no droidlock command ran, until the next command takes it back. So
   the guard applies the rules of the reaper (section 3) to such a lease itself. The rule for a
   restart applies only to a holding that the caller has through its session alone (section 9):
   a restart ends every process, so a lease with an owner process above the caller, or with its
   id in the environment of the caller, is a lease of this boot, and such a call does not wait
   for `sysctl`. The owner process of a holding of the session has ended, maybe before a restart
   of the machine, and awake time starts again at every boot, so only the boot id tells that its
-  lease is void when no banksman command has reaped since the restart. The guard reads the
+  lease is void when no droidlock command has reaped since the restart. The guard reads the
   process list for these rules only when a rule needs a process: for the owner process after
   the grace period without a touch, and for a booting lease whose `acquire` must still run. So
-  a call with `BANKSMAN_LEASE` still decides without the process list while its lease is
+  a call with `DROIDLOCK_LEASE` still decides without the process list while its lease is
   touched.
 
   Otherwise the guard exits with status 3, the status of `check` for a lost lease, and runs no
   adb. On standard error, it names the device, the state of its lease, and the holder as
-  `status` shows it, and it ends with "Run banksman agent-guide and follow it", so that an agent
+  `status` shows it, and it ends with "Run droidlock agent-guide and follow it", so that an agent
   without the guide of section 15 learns how to get a device. The purpose in it is untrusted
   text, as in `status`. When the lease belongs to the caller's holding but is no longer held,
   for example because it drains, or is void by the rules of the reaper, the guard says that the
   lease is lost, and why.
 - **Touches.** The idle timeout ends a lease that nothing touched (section 3). An agent that
   uses its device with direct adb calls, for example to verify a change on the device, makes
-  many device calls and no banksman call. So a device command that the guard lets run because
-  a held lease of the caller's holding has the device, through `BANKSMAN_LEASE`, through the
+  many device calls and no droidlock call. So a device command that the guard lets run because
+  a held lease of the caller's holding has the device, through `DROIDLOCK_LEASE`, through the
   owner process above the caller or named in its environment, or through its session, touches
   that lease and the other held leases of its holding, as `touch` does (section 7). The idle
-  timeout then counts the time without a banksman call
+  timeout then counts the time without a droidlock call
   and without a device call of the holder. The guard touches the holding when the last touch
   of one of its held leases is more than a minute old, or more than a quarter of the idle
   timeout of that lease when that is shorter. So a lease of the holding with an idle timeout of
@@ -1756,15 +1756,15 @@ is a setup of the operator, and a project needs nothing for it.
   agent process, or that acts on every device touches nothing: a person's call is not
   use by the holder, and a call on a device of another holder is not use of the caller's
   device. The log records nothing for a touch, as for every other touch (section 10). A tool
-  that talks to the adb server itself does not pass through the guard, and `banksman run`
+  that talks to the adb server itself does not pass through the guard, and `droidlock run`
   touches the lease for it; a Gradle build with the guard for Gradle (see below) touches the
   holding when the build starts, and again before each device task when a touch is due.
 - **Starts.** The start of an emulator records its serial before the boot. The serial of a
   remote device, `localhost:<port>`, is a serial like any other, and the start records it in
-  the lease before the lease is ready. So the guard protects an instance that banksman starts
+  the lease before the lease is ready. So the guard protects an instance that droidlock starts
   from the first moment. `adb kill-server` and `adb disconnect
   localhost:<port>` end the connection of a remote device, so the guard refuses them for the
-  devices of other holders as for every device, and `banksman run` connects the caller's own
+  devices of other holders as for every device, and `droidlock run` connects the caller's own
   device again (section 8).
 - **The note on `adb devices`.** An agent that runs `adb devices` sees every device of the
   machine, and the list does not say which of them its holding leases. So for `adb devices` and
@@ -1775,21 +1775,21 @@ is a setup of the operator, and a project needs nothing for it.
   the label of the holding:
 
   ```text
-  banksman: your holding login-tests has emulator-5556. Use only that device; get another with banksman acquire.
+  droidlock: your holding login-tests has emulator-5556. Use only that device; get another with droidlock acquire.
   ```
 
   When the agent process has several holdings, for example one for each subagent of a session,
   the line names the devices of each holding after its label, and says to use only the devices
   of the agent's own holding. The line names only the leases that are valid by the rules of the
-  reaper, as the guard applies them for a device call, because the next banksman command takes
+  reaper, as the guard applies them for a device call, because the next droidlock command takes
   a void lease back. Without such a lease, the line is:
 
   ```text
-  banksman: no device here is yours. Get one with banksman acquire; do not choose a serial from this list.
+  droidlock: no device here is yours. Get one with droidlock acquire; do not choose a serial from this list.
   ```
 
   Standard output stays exactly the output of adb. The line comes before the list, because a
-  line after it would need the wrapper to run adb as a child process, and to start banksman a
+  line after it would need the wrapper to run adb as a child process, and to start droidlock a
   second time for each call. A person's call gets nothing, and so do `adb track-devices`, which
   is a stream that does not end, and `adb devices` with other arguments, which adb refuses. The
   line has no list of free devices: such a list is out of date as soon as it is printed, and two
@@ -1801,11 +1801,11 @@ is a setup of the operator, and a project needs nothing for it.
   cannot make the line, for example because the sandbox of the agent hides the process list,
   it leaves the line out and says nothing, because `adb devices` is not checked.
 
-  A command of `banksman run` gets nothing either: when `BANKSMAN_LEASE` is set, the guard reads
+  A command of `droidlock run` gets nothing either: when `DROIDLOCK_LEASE` is set, the guard reads
   nothing for `adb devices`. Such a command has its device in `ANDROID_SERIAL`, and a script
   there often calls `adb devices` in a loop while it waits for a boot. The line is also in the
   output of a script that merges standard error into what it reads, for example
-  `$(adb devices 2>&1)`, as the line of warn mode is. For a script outside `banksman run` that
+  `$(adb devices 2>&1)`, as the line of warn mode is. For a script outside `droidlock run` that
   breaks on it, `devices_note = false` in `[guard]` turns the line off:
 
   ```toml
@@ -1816,19 +1816,19 @@ is a setup of the operator, and a project needs nothing for it.
 - **Strict mode.** With `strict = true` in the `[guard]` table of the configuration, the guard
   also refuses an agent's device command on a device that no lease of its holding has: a free
   device, or a device that the inventory does not allow, such as a personal phone. The refusal
-  also ends with "Run banksman agent-guide and follow it".
+  also ends with "Run droidlock agent-guide and follow it".
 
   ```toml
   [guard]
   strict = true
   ```
 
-- **Warn mode.** A project that adopts banksman has a time in which some scripts, skills, and
+- **Warn mode.** A project that adopts droidlock has a time in which some scripts, skills, and
   commands of agents still use devices without a lease. Strict mode would break each of them.
   With `strict = "warn"`, the guard lets such a call run, and it says on standard error, in one
-  line, that strict mode would refuse the call, and that `banksman agent-guide` tells how to
+  line, that strict mode would refuse the call, and that `droidlock agent-guide` tells how to
   get a device. It also records the call in the log. Every other refusal stays a refusal. The
-  operator reads `banksman log --event guard --count` (section 10), changes the flows that it
+  operator reads `droidlock log --event guard --count` (section 10), changes the flows that it
   lists, and turns strict mode on when the list stays empty. The line on standard error is also
   in the output of a script that merges standard error into what it reads, for example
   `$(adb shell getprop sys.boot_completed 2>&1)`, so such a script can fail in warn mode. Any
@@ -1858,7 +1858,7 @@ is a setup of the operator, and a project needs nothing for it.
   adb and drops its standard error, for example a wait for the boot that runs
   `adb shell getprop sys.boot_completed 2>/dev/null`, or a helper that turns every failed adb
   call into "device not ready". The agent then sees a failed script with a wrong reason, and
-  runs the command again, or starts another emulator. So `banksman held` also shows the guard
+  runs the command again, or starts another emulator. So `droidlock held` also shows the guard
   events of the caller's agent process from the last 15 minutes, the refused and the warned
   calls, in groups as `log --count` makes them: how many, the time of the last one, the
   resource, the adb commands, the device, and the reason as `log` shows them, and for the device
@@ -1866,7 +1866,7 @@ is a setup of the operator, and a project needs nothing for it.
   this lease has ended. It finds the events by the pid of the agent process. A pid that the
   system gave to a new agent process must not show the calls of the earlier one, so an event
   with a session counts only in the session of the caller's agent process. With `--owner-pid`,
-  banksman does not know the session of the process, and the pid alone counts. The events carry
+  droidlock does not know the session of the process, and the pid alone counts. The events carry
   wall-clock time, and the start time of a process has another form of time, so a window of 15
   minutes is simpler than the events since the start of the agent process. `held` reads only
   the last megabyte of the log, and the end of the earlier file when the current one is
@@ -1875,7 +1875,7 @@ is a setup of the operator, and a project needs nothing for it.
   no other holder, and the text shows the purpose of the other holder, which is untrusted text,
   as `status` does. The subagents of a session share its agent process, so each one also sees
   the calls of the others; the resource and the holder tell them apart. The guide for agents
-  says to run `banksman held` when a device command or a script fails for a reason that it does
+  says to run `droidlock held` when a device command or a script fails for a reason that it does
   not explain (section 15). When an agent process has such calls, `status` shows one note under
   its table that points to `held`, and its JSON stays the same: `held` is the caller's own view,
   and `status` is the view of the pool for every reader.
@@ -1892,23 +1892,23 @@ is a setup of the operator, and a project needs nothing for it.
   `installDebugAndroidTest`, `uninstallAll`, or `connectedDebugAndroidTest`, never passes
   through the wrapper. Without `ANDROID_SERIAL`, the plugin acts on every online device that
   adb lists, also on the devices of other holders. So the guard has a second part, for
-  Gradle: `banksman admin gradle-guard` prints an init script, which the operator saves in
-  `~/.gradle/init.d/`, and `banksman admin gradle-guard --part` prints the part that it
-  applies, saved in `~/.gradle/banksman/`, in two files for the reasons of the build slots
+  Gradle: `droidlock admin gradle-guard` prints an init script, which the operator saves in
+  `~/.gradle/init.d/`, and `droidlock admin gradle-guard --part` prints the part that it
+  applies, saved in `~/.gradle/droidlock/`, in two files for the reasons of the build slots
   (section 11). The setup is the operator's, for every Gradle build of the user: a project
-  needs nothing for it, and a developer without banksman never has the files.
+  needs nothing for it, and a developer without droidlock never has the files.
 
   ```sh
-  banksman admin gradle-guard > ~/.gradle/init.d/banksman-gradle-guard.gradle
-  mkdir -p ~/.gradle/banksman
-  banksman admin gradle-guard --part > ~/.gradle/banksman/gradle-guard.gradle
+  droidlock admin gradle-guard > ~/.gradle/init.d/droidlock-gradle-guard.gradle
+  mkdir -p ~/.gradle/droidlock
+  droidlock admin gradle-guard --part > ~/.gradle/droidlock/gradle-guard.gradle
   ```
 
   When the task graph of a build is ready, the part finds the tasks of the plugin that act on
   a device: by the names of their classes, and by their names for a version of the plugin
   that renames a class, among the tasks of the plugin only, so that `installDist` of the
   distribution plugin counts for nothing. A build without such a task, and a dry run, ask
-  nothing. For a build with such tasks, the part runs `banksman guard gradle [--serial
+  nothing. For a build with such tasks, the part runs `droidlock guard gradle [--serial
   <serial>] ... -- <task path> ...` twice: in a `ValueSource` when the graph is ready, as
   the build slots take their slot, so that a refused build ends before it compiles anything,
   also when Gradle reuses a configuration cache entry; and in an action right before each
@@ -1924,7 +1924,7 @@ is a setup of the operator, and a project needs nothing for it.
   first warning, and a build that runs, with or without a warning, touches the holdings of
   the caller's devices among them. A refusal names the build by the paths of the device tasks
   that act on the device, three at most, and for a build that names no device, it says that
-  the plugin acts on every device that adb lists, and that `banksman run` or
+  the plugin acts on every device that adb lists, and that `droidlock run` or
   `ANDROID_SERIAL` names the device. With exit status 3, the part fails the build, before
   its first task or before the device task, and the output of Gradle has the text of the
   refusal. The log records the
@@ -1932,21 +1932,21 @@ is a setup of the operator, and a project needs nothing for it.
   `uninstall`, and `connectedAndroidTest`, never the task names, which come from the build
   scripts of the project; `held` shows it as it shows an adb call.
 
-  The daemon takes the environment of the client of each build, so `BANKSMAN_LEASE` and
-  `ANDROID_SERIAL` of `banksman run`, the `PATH`, and the pid variable of the agent (section
+  The daemon takes the environment of the client of each build, so `DROIDLOCK_LEASE` and
+  `ANDROID_SERIAL` of `droidlock run`, the `PATH`, and the pid variable of the agent (section
   9) reach the guard. The ancestors of the daemon say nothing about the client: an earlier
   build of another agent, or of a person, can have started it. So for a build, the agent
   process that the environment names counts when it runs and is the agent, also when the
   daemon started before it, and it comes before the walk up the process tree; and a lease is
-  the caller's only through that agent process, its session, or `BANKSMAN_LEASE`, never
+  the caller's only through that agent process, its session, or `DROIDLOCK_LEASE`, never
   through an owner process above the daemon. A person's build, in a terminal or in Android
   Studio, has no agent process and runs as before. Without the pid variable, for an agent
   that sets none, the walk finds the agent that started the daemon when it still runs above
   it, and otherwise the build passes as a person's: the limit below stays for such an agent.
 
-  The guard for Gradle fails open, as the wrapper does: without `banksman` on the `PATH`,
-  when the part is missing, when banksman cannot start, for example because an upgrade of
-  Python removed the interpreter of its launcher, and when banksman ends in any way other
+  The guard for Gradle fails open, as the wrapper does: without `droidlock` on the `PATH`,
+  when the part is missing, when droidlock cannot start, for example because an upgrade of
+  Python removed the interpreter of its launcher, and when droidlock ends in any way other
   than with a decision, the build runs, and the script says on the console that its device
   tasks are not checked.
   A check that fails every build would stop every build of the user, also the builds of a
@@ -1957,35 +1957,35 @@ is a setup of the operator, and a project needs nothing for it.
   lease files without the lock: every write replaces a whole file with a rename, so each file
   that it reads is whole. It also reads the copies of the quarantines, so a quarantine counts
   also after a restart emptied the state directory. It does not reap, and it runs no discovery.
-  It reads the process list only when the lease id in `BANKSMAN_LEASE` does not decide, or when
+  It reads the process list only when the lease id in `DROIDLOCK_LEASE` does not decide, or when
   a rule of the reaper needs a process for the lease of that id, and it asks `adb devices` only when the command line does not name the device by a serial that a
   lease has. It takes the lock of the lease store only to add an event to the log, that is, for
   a call that it refuses or warns about, and for a touch that is due, about once a minute
   for each holding that uses its device. It waits for the lock for half a second at most, and
   does not then clean up or restore the quarantines, as the other commands do. In strict mode and
   warn mode, a device command on a device without a lease also reads the process list. For the
-  note, an `adb devices` outside `banksman run` reads the lease files and the process list, to
+  note, an `adb devices` outside `droidlock run` reads the lease files and the process list, to
   find out whether an agent is the caller. On the Mac where it was
   measured, the wrapper and the guard together add about 35 ms to a call that needs no process
   list, and about 70 ms to one that needs it, also to `adb devices`. While the trace is on
   (section 10), the guard adds a line to it for every call, with one write and without the lock,
   and it reads no process list for the line.
-- **When the guard fails.** When banksman cannot decide, for example because of an error in the
-  configuration, a lease file of a newer banksman, or a process list that the sandbox of an
-  agent hides, the call runs, and banksman says on standard error that the call is not checked.
-  When banksman cannot start, for example because its Python broke after an upgrade, or ends in
+- **When the guard fails.** When droidlock cannot decide, for example because of an error in the
+  configuration, a lease file of a newer droidlock, or a process list that the sandbox of an
+  agent hides, the call runs, and droidlock says on standard error that the call is not checked.
+  When droidlock cannot start, for example because its Python broke after an upgrade, or ends in
   any other way, the wrapper runs the adb that it saved, and says the same. That is why the
-  wrapper runs adb itself: a wrapper that replaced itself with banksman could not fall back. A
+  wrapper runs adb itself: a wrapper that replaced itself with droidlock could not fall back. A
   broken guard that blocks every device is worse than a short time without protection. Without
-  `banksman` on the `PATH`, the wrapper runs the saved adb, and says the same. Ctrl-C during the
+  `droidlock` on the `PATH`, the wrapper runs the saved adb, and says the same. Ctrl-C during the
   check ends the call. When the event of a refused or warned call cannot go to the log, for
-  example because the lock is held for too long, the decision stands, and banksman says that
+  example because the lock is held for too long, the decision stands, and droidlock says that
   the call is not in the log. The same is true for a line of the trace.
 - **Limits.** The guard is a guardrail, not a security boundary. These do not pass through it: a
   call through the full path of adb, such as the adb of Android Studio; a tool that talks to the
   adb server itself, such as the deploy of Android Studio, or the device tasks of the Android
   Gradle plugin on a machine without the guard for Gradle, for which the `ANDROID_SERIAL` of
-  `banksman run` names the leased device (section 15); and the emulator console.
+  `droidlock run` names the leased device (section 15); and the emulator console.
   A second connection to an emulator, with `adb connect` to its adb port, has another
   serial, and the guard does not know that it is the same device. The same is true for a
   physical device over USB that also has a connection of `adb connect <host>:<port>`, while its
@@ -2004,49 +2004,49 @@ is a setup of the operator, and a project needs nothing for it.
 `explain` does not exist yet. The rest exists.
 
 ```
-banksman acquire [--as <part>] [--where <attr><op><value> ...] [--accounts <n>] ...
+droidlock acquire [--as <part>] [--where <attr><op><value> ...] [--accounts <n>] ...
                  [--for <text>] [--expect <duration>] [--wait <duration>]
                  [--lease <id> | --holding <label>] [--paid] [--start [--no-wait]]
                  [--issue <id>] [--owner-pid <pid>] [--json]
-banksman wait    (--lease <id> | --holding <label> [--owner-pid <pid>]) [--wait <duration>]
+droidlock wait    (--lease <id> | --holding <label> [--owner-pid <pid>]) [--wait <duration>]
                  [--json]                                          # until the holding is ready
-banksman enter   --resource <name> --lease <id> --pid <pid> [--pgid <pgid>]  # check, touch, register
-banksman check   --resource <name> --lease <id>                    # touch; exit 0: yours, 3: lost
-banksman leave   --resource <name> --lease <id> --pid <pid>
-banksman run     --lease <id> --resource <name> -- <command> ...   # in a group of its own, fenced
-banksman run     --holding <label> [--resource <name> ...] [--owner-pid <pid>] -- <command> ...
-banksman run     --where <attr><op><value> ... [--accounts <n>] [--for <text>] [--expect <duration>]
+droidlock enter   --resource <name> --lease <id> --pid <pid> [--pgid <pgid>]  # check, touch, register
+droidlock check   --resource <name> --lease <id>                    # touch; exit 0: yours, 3: lost
+droidlock leave   --resource <name> --lease <id> --pid <pid>
+droidlock run     --lease <id> --resource <name> -- <command> ...   # in a group of its own, fenced
+droidlock run     --holding <label> [--resource <name> ...] [--owner-pid <pid>] -- <command> ...
+droidlock run     --where <attr><op><value> ... [--accounts <n>] [--for <text>] [--expect <duration>]
                  [--wait <duration>] [--paid] [--start] [--issue <id>] [--owner-pid <pid>]
                  -- <command> ...
-banksman touch   (--lease <id> | --holding <label>) [--resource <name>] [--expect <duration>]
+droidlock touch   (--lease <id> | --holding <label>) [--resource <name>] [--expect <duration>]
                  [--owner-pid <pid>]
-banksman release (--lease <id> | --holding <label> [--owner-pid <pid>]) [--resource <name>]
+droidlock release (--lease <id> | --holding <label> [--owner-pid <pid>]) [--resource <name>]
                  [--end]                                           # the holding, or one resource
-banksman release --all [--owner-pid <pid>] [--end]                 # the leases of this agent
-banksman held    [--owner-pid <pid>] [--json]                      # the holdings of this agent,
+droidlock release --all [--owner-pid <pid>] [--end]                 # the leases of this agent
+droidlock held    [--owner-pid <pid>] [--json]                      # the holdings of this agent,
                                                                    # and its refused adb calls
-banksman status  [--json] [--verbose]
-banksman whoami  [--json]
-banksman agent-guide                                               # the guide for agents
-banksman watch   [--interval <duration>]
-banksman explain --where <attr><op><value> ...
-banksman log     [--since <time>] [--resource <name>] [--event <event>] [--count] [--json]
+droidlock status  [--json] [--verbose]
+droidlock whoami  [--json]
+droidlock agent-guide                                               # the guide for agents
+droidlock watch   [--interval <duration>]
+droidlock explain --where <attr><op><value> ...
+droidlock log     [--since <time>] [--resource <name>] [--event <event>] [--count] [--json]
                  [--verbose]
-banksman reap    [--json]
-banksman version [--json]                                          # also banksman --version
-banksman guard adb [--fallback-adb <path>] -- <adb argument> ...  # what the adb wrapper runs
-banksman guard gradle [--serial <serial>] ... -- <task path> ...  # what the Gradle part of
+droidlock reap    [--json]
+droidlock version [--json]                                          # also droidlock --version
+droidlock guard adb [--fallback-adb <path>] -- <adb argument> ...  # what the adb wrapper runs
+droidlock guard gradle [--serial <serial>] ... -- <task path> ...  # what the Gradle part of
                                                                    # the adb guard runs
 
-banksman admin discover [--kind <kind>] [--all] [--json] [--yes]
-banksman admin release --force --resource <name>
-banksman admin tag <tag>=<pattern> ...                             # name resources for requests
-banksman admin untag <tag>[=<pattern>] ...
-banksman admin gradle-init [--build-slot]                          # optional build slots
-banksman admin adb-shim                                            # optional adb guard
-banksman admin gradle-guard [--part]                               # its part for Gradle
-banksman admin reap-agent                                          # optional reap job
-banksman admin doctor [--json]                                     # check the install
+droidlock admin discover [--kind <kind>] [--all] [--json] [--yes]
+droidlock admin release --force --resource <name>
+droidlock admin tag <tag>=<pattern> ...                             # name resources for requests
+droidlock admin untag <tag>[=<pattern>] ...
+droidlock admin gradle-init [--build-slot]                          # optional build slots
+droidlock admin adb-shim                                            # optional adb guard
+droidlock admin gradle-guard [--part]                               # its part for Gradle
+droidlock admin reap-agent                                          # optional reap job
+droidlock admin doctor [--json]                                     # check the install
 ```
 
 Commands that grant a resource print `KEY=value` lines, for example `RESOURCE=`, `SERIAL=`,
@@ -2057,38 +2057,38 @@ Exit status 1 is an error, also a combination of options that does not fit, 2 an
 value that the command cannot parse, 3 a lease that is lost, also a label that names no held
 holding of the agent process, and 4 a request whose matching resources are all in use, or a
 holding that still boots. `run` exits with the
-status of its command, unless banksman fails before the command starts or the lease is lost.
+status of its command, unless droidlock fails before the command starts or the lease is lost.
 
-In the command of `banksman run`, each argument that is exactly `{serial}` becomes the serial
+In the command of `droidlock run`, each argument that is exactly `{serial}` becomes the serial
 of the lease, and each argument that is exactly `{resource}` becomes the resource: the shell of
-the caller cannot expand a variable that banksman sets only for the command. `run` fails before
+the caller cannot expand a variable that droidlock sets only for the command. `run` fails before
 the command starts when the command has `{serial}` or `{serials}` and a serial is not known.
-The command gets `BANKSMAN_LEASE`, `BANKSMAN_RESOURCE`, `BANKSMAN_KIND`, `BANKSMAN_SERIAL`,
-`BANKSMAN_HANDLE`, and `BANKSMAN_ACCOUNTS` when they are known, and `ANDROID_SERIAL` for a kind
+The command gets `DROIDLOCK_LEASE`, `DROIDLOCK_RESOURCE`, `DROIDLOCK_KIND`, `DROIDLOCK_SERIAL`,
+`DROIDLOCK_HANDLE`, and `DROIDLOCK_ACCOUNTS` when they are known, and `ANDROID_SERIAL` for a kind
 with an Android preset,
 so that a script can, for example, extend the reservation of a remote device by hand.
 `{resources}` and `{serials}` become the resources and the known serials of the run,
 comma-separated, also under one lease, and the command gets the same lists in
-`BANKSMAN_RESOURCES` and `BANKSMAN_SERIALS`. Under several leases, the variables and the
-placeholders of one lease are not set, except `BANKSMAN_LEASE`, which names one lease of the
+`DROIDLOCK_RESOURCES` and `DROIDLOCK_SERIALS`. Under several leases, the variables and the
+placeholders of one lease are not set, except `DROIDLOCK_LEASE`, which names one lease of the
 holding (section 15).
 
-Every command that only an operator may run is under `banksman admin`, so that an agent's
+Every command that only an operator may run is under `droidlock admin`, so that an agent's
 permission rules can refuse all of them with one pattern, including ones added later.
 
 ## 14. The contract
 
 - Lease files and every JSON document carry a `schema` number. There are two numbers, and
-  `banksman version` shows both.
+  `droidlock version` shows both.
 - The lease schema is the version of the lease file format. It changes on every change of
-  the format, also on a new field, because a banksman that does not know a field would drop
+  the format, also on a new field, because a droidlock that does not know a field would drop
   it when it writes the file again. So a lease file with a newer lease schema stops every
   command (section 3). A new value of a field, such as a new void reason, changes it too,
-  because an earlier banksman refuses the file. banksman also reads the files of an earlier
+  because an earlier droidlock refuses the file. droidlock also reads the files of an earlier
   lease schema when each of them is a valid file of its own schema: schema 9 only added the
   void reason `free_timeout`, schema 10 only added the void reason `acquire_gone`, schema 11
   only added the void reason `released_end`, and schema 12 only added the void reason `unused`,
-  so banksman reads lease files of schemas 8 to 11, and an upgrade does not lose the leases that
+  so droidlock reads lease files of schemas 8 to 11, and an upgrade does not lose the leases that
   are held.
 - The output schema is the version of the JSON that the commands print and of the lines of
   the log. A new field does not change it, so a reader ignores the fields that it does not
@@ -2099,7 +2099,7 @@ permission rules can refuse all of them with one pattern, including ones added l
 - The document of a `discover` hook has a schema of its own (section 8), and so have the
   catalogue and the record of reservations of the `android-remote` preset, and the record of
   the emulators of the `android-emulator` preset. That record has schema 2, which added since
-  when no lease of each AVD has existed; banksman also reads schema 1, without that time. The
+  when no lease of each AVD has existed; droidlock also reads schema 1, without that time. The
   record of the ends of leases (section 3) has schema 2, which added the last lease that a
   holder used, and the boot id of each entry; a record of schema 1 counts as empty. It is not
   part of the lease schema, because no lease file changes with it. The lines of the trace
@@ -2111,24 +2111,24 @@ permission rules can refuse all of them with one pattern, including ones added l
   the command. So a machine has exactly one lease implementation, and two versions of the
   lease logic never write the same lease files.
 
-## 15. Using banksman from a project
+## 15. Using droidlock from a project
 
 [PROJECTS.md](PROJECTS.md) has the helper, the stub for tests, and the rules for agents that
 this section names.
 
-- Every script goes through one small helper that returns at once when `banksman` is not
+- Every script goes through one small helper that returns at once when `droidlock` is not
   on `PATH`, so the script behaves exactly as before on a machine without it. The project
   copies the helper into its repository, because its scripts cannot depend on a file that
-  banksman installs. Test the scripts both ways: with a stub `banksman` on `PATH`, and
+  droidlock installs. Test the scripts both ways: with a stub `droidlock` on `PATH`, and
   without one.
-- Run the work that uses a resource with `banksman run`, so that it stops when its lease is
+- Run the work that uses a resource with `droidlock run`, so that it stops when its lease is
   lost (section 4).
 - Pass the leased serial to every tool, for example `adb -s <serial>`. A bare `adb` call
-  acts on whatever device adb chooses. In the command of `banksman run`, the argument
+  acts on whatever device adb chooses. In the command of `droidlock run`, the argument
   `{serial}` is the serial, and for a kind with an Android preset, `ANDROID_SERIAL` names the
   leased device, also for the connected tests of the Android Gradle plugin.
 - Run a command that uses several devices at once, such as a test runner that shards a run,
-  with `banksman run --holding <label>`: it runs under every lease of the holding, and stops
+  with `droidlock run --holding <label>`: it runs under every lease of the holding, and stops
   when any of them is lost. The argument `{serials}` becomes the serials, comma-separated, in
   the order of the resource names. `ANDROID_SERIAL` names no device when the run has several
   devices, so that a bare `adb` call fails instead of choosing one of them, or the device of
@@ -2137,12 +2137,12 @@ this section names.
 - Keep the lease id that `acquire` prints. Pass it to the scripts, and back to `acquire` with
   `--lease` to keep the same resource. An agent gives its holding a label with `--holding`
   instead, and names the holding with the label in later commands (section 9).
-- Give the agents the guide that `banksman agent-guide` prints. It is in the format of a
-  skill, and agents may run the command, so the text always matches the installed banksman.
+- Give the agents the guide that `droidlock agent-guide` prints. It is in the format of a
+  skill, and agents may run the command, so the text always matches the installed droidlock.
   The instructions of the project then only add what is its own, such as the scripts that take
   the serial.
 - Keep every wait shorter than the timeout of the shell tool of the agent, so that the agent
-  gets the result in the same call. A long run of tests under `banksman run` runs in the
+  gets the result in the same call. A long run of tests under `droidlock run` runs in the
   background of the tool. The shell tools behave as follows; the guide for agents tells each
   agent what to do.
   - Claude Code 2.1.296: the Bash tool waits 2 minutes for a command unless the agent gives a
@@ -2156,19 +2156,19 @@ this section names.
     continues, and the agent reads its output again, every 5 seconds by default, until it
     ends. When the turn ends, Codex kills the process group of a command that still runs, with
     SIGKILL. A process in a session of its own, such as an emulator, continues, and the next
-    banksman command ends it when banksman started it (section 3).
-- Let banksman start an emulator with `--start`, or start the granted instance when it does
-  not run, and handle one that already runs. Start it before `banksman run`, not inside it:
+    droidlock command ends it when droidlock started it (section 3).
+- Let droidlock start an emulator with `--start`, or start the granted instance when it does
+  not run, and handle one that already runs. Start it before `droidlock run`, not inside it:
   `run` waits for every process that its command leaves in its group. With `--start`,
   `acquire` lasts until the boot completes, so `--wait` and the `boot_timeout` of the kind
   together should be shorter than the timeout of the shell tool, or `acquire` continues in the
   background of the tool. When the tool stops `acquire` during the boot, the next command
-  ends what banksman started, and the request with the same label starts the boot again.
+  ends what droidlock started, and the request with the same label starts the boot again.
 - Release leases before waiting for a person, so that a run that waits overnight does not
   hold a device. If a run forgets, the owner and idle checks free the device later.
 - Before `--paid`, tell the user that the device costs money, and get a yes. Let the
-  permission rules of the agents ask the user before every `banksman acquire ... --paid` and
-  `banksman run ... --paid`.
+  permission rules of the agents ask the user before every `droidlock acquire ... --paid` and
+  `droidlock run ... --paid`.
 - Keep app setup and cleanup in the project's scripts.
 - Keep the needs of one project in its requests, not in the inventory or the `preselect`
   patterns. Every project on the machine uses the same inventory, so an instance that the
@@ -2177,16 +2177,16 @@ this section names.
   `--where 'api>=28'`, in its scripts and in the instructions for its agents. A request
   without it can get an emulator below that level, because the order of choice does not
   look at the API level (section 6).
-- Refuse `banksman admin` in the permission rules of the agents. Without such a rule, an agent
+- Refuse `droidlock admin` in the permission rules of the agents. Without such a rule, an agent
   can widen what agents may use, or take a resource from another holder. The rule is a
   guardrail, not a security boundary.
 - When the operator installs the adb guard (section 12), `adb` exits with status 3 when an
   agent acts on the device of another holder, and with the part of the guard for Gradle, a
   build with a device task of the Android Gradle plugin fails before that task when the build
   would act on such a device. An agent that uses the devices of its own leases, with
-  `banksman run` or `ANDROID_SERIAL`, never sees either.
+  `droidlock run` or `ANDROID_SERIAL`, never sees either.
 
-An example configuration for a typical Android project, in `~/.config/banksman/config.toml`:
+An example configuration for a typical Android project, in `~/.config/droidlock/config.toml`:
 
 ```toml
 # Emulators: discover selects at first only the AVDs whose names start with e2e_, so a
@@ -2197,7 +2197,7 @@ preselect = ["e2e_*"]
 boot_timeout = "4m"
 start_args = ["-no-window", "-no-snapshot-save"]
 
-# Physical devices: no pattern, so a person selects each device in banksman admin discover.
+# Physical devices: no pattern, so a person selects each device in droidlock admin discover.
 [kinds.device]
 preset = "android-device"
 
@@ -2209,7 +2209,7 @@ preselect = ["*@example.test"]
 [kinds.port]
 instances = ["9101", "9102", "9103"]
 
-# A mutex: one AVD creation or sdkmanager call at a time. The lease of banksman run --where
+# A mutex: one AVD creation or sdkmanager call at a time. The lease of droidlock run --where
 # ends with the run, so a run that is killed frees the mutex at the next command.
 [kinds.sdk]
 count = 1
@@ -2221,14 +2221,14 @@ Build slots for Gradle (section 11) are not in this configuration: they are a se
 optional setup of the operator for every Gradle build on the machine, and the project does
 not need them.
 
-After `banksman admin discover`, the inventory allows the selected AVDs, devices, and
+After `droidlock admin discover`, the inventory allows the selected AVDs, devices, and
 accounts. A test run then gets an emulator and a port in one call, and the scripts use the
-mutex with `banksman run`:
+mutex with `droidlock run`:
 
 ```sh
-banksman acquire --as phone --where kind=emulator --where form=phone --start \
+droidlock acquire --as phone --where kind=emulator --where form=phone --start \
                  --as port --where kind=port --for "UI tests" --wait 5m
-banksman run --where kind=sdk --wait 5m --for "create an AVD" -- avdmanager create avd ...
+droidlock run --where kind=sdk --wait 5m --for "create an AVD" -- avdmanager create avd ...
 ```
 
 ## 16. Roadmap
@@ -2251,9 +2251,9 @@ Done:
 - The console: `status` with every resource and when it can be free, `watch`, and the `log`.
 - Optional build slots: a Gradle init script that holds a slot while each build runs, also
   when Gradle reuses the configuration cache.
-- The supervised run: `banksman run`, and the helper, the stub for tests, and the rules for
+- The supervised run: `droidlock run`, and the helper, the stub for tests, and the rules for
   the scripts and agents of a project.
-- The serial in the lease, from discovery only, for `status`, the hooks, and `banksman run`,
+- The serial in the lease, from discovery only, for `status`, the hooks, and `droidlock run`,
   with `ANDROID_SERIAL` and the placeholders `{serial}` and `{resource}`.
 - The optional adb guard: an adb wrapper that refuses an agent's device command on the device
   of another holding, and commands that disconnect every device; and its part for Gradle,
@@ -2261,40 +2261,40 @@ Done:
 - Remote devices of Android Device Streaming: the `android-remote` preset with a catalogue
   that `admin discover` fetches, paid kinds and `--paid`, and `acquire --start`, which
   reserves, connects, and extends a remote device, with the reservation id in the lease, a
-  new connection in `run`, and a take-back that ends only what banksman created.
+  new connection in `run`, and a take-back that ends only what droidlock created.
 - Named holdings: `--holding <label>` for `acquire`, `run`, `touch`, and `release`, and
-  `held`; and the guide for agents, which `banksman agent-guide` prints in the format of a
+  `held`; and the guide for agents, which `droidlock agent-guide` prints in the format of a
   skill.
-- Emulators that banksman starts: `acquire --start` for the `android-emulator` preset, on a
-  console port that banksman chooses before the boot, a take-back that ends only the
-  emulators that banksman started, and unmanaged instances, which a request does not get
+- Emulators that droidlock starts: `acquire --start` for the `android-emulator` preset, on a
+  console port that droidlock chooses before the boot, a take-back that ends only the
+  emulators that droidlock started, and unmanaged instances, which a request does not get
   unless the kind says so.
-- The free timeout: the reaper ends a free emulator that banksman started after a set time
+- The free timeout: the reaper ends a free emulator that droidlock started after a set time
   without a lease, under a lease of its own, so that no request gets it meanwhile.
 - Affinity: a request gets the free instance that its worktree used last first, and the grant
   says with `PREVIOUS` whether the instance is as the worktree left it.
 - `STARTED` in the grant: whether this request started the instance, so that a script ends
   only what its run started.
-- `release --end`: a holder that does not come back soon also ends the emulator that banksman
+- `release --end`: a holder that does not come back soon also ends the emulator that droidlock
   started, or the reservation that it created, as a take-back after the scripts of the lease.
-- `banksman admin doctor`: a check of the install, the configuration, and the files that the
-  operator saved from banksman, which changes nothing.
+- `droidlock admin doctor`: a check of the install, the configuration, and the files that the
+  operator saved from droidlock, which changes nothing.
 - One command on several devices: `run --holding` runs under every lease of the holding, or
-  under those that `--resource` names, with `{serials}`, `{resources}`, `BANKSMAN_SERIALS`, and
-  `BANKSMAN_RESOURCES`, and stops when any of the leases is lost.
-- An emulator that an agent started outside banksman goes to that agent, as one that banksman
+  under those that `--resource` names, with `{serials}`, `{resources}`, `DROIDLOCK_SERIALS`, and
+  `DROIDLOCK_RESOURCES`, and stops when any of the leases is lost.
+- An emulator that an agent started outside droidlock goes to that agent, as one that droidlock
   knows, and `status` shows the agent of an unmanaged emulator.
 - A start that continues after its `acquire`: `acquire --start --no-wait` prints the grant at
   once and continues the start in a process that the shell tool of an agent does not stop, and
-  `banksman wait` waits until the holding is ready.
+  `droidlock wait` waits until the holding is ready.
 - Notices for the operator go only to a person: an agent, a build, or a scheduled job gets no
   command of the operator, and nothing about the quarantines of other holders.
 - Emulators without input: the fact `input_age`, the unused timeout, which ends an emulator
-  that banksman started or whose agent has ended after a set time without input, and the reap
-  job, which runs `banksman reap` every 5 minutes.
+  that droidlock started or whose agent has ended after a set time without input, and the reap
+  job, which runs `droidlock reap` every 5 minutes.
 - The trace: when the operator turns it on, a line for every command and every adb call
-  through the guard, with what banksman saw and decided on the way.
-- Releases on PyPI, for `pipx install banksman`: a tag starts a workflow that publishes with
+  through the guard, with what droidlock saw and decided on the way.
+- Releases on PyPI, for `pipx install droidlock`: a tag starts a workflow that publishes with
   trusted publishing and creates the GitHub release.
 
 Next:
@@ -2316,21 +2316,21 @@ Next:
   same setups: the parent of each command is the agent process. Claude Code runs each
   background session in a process of its own, and an app can move a session to a new agent
   process (section 9). Still open: the background sessions of Codex, and whether the Codex
-  background server keeps running after its session ends. `banksman whoami` shows what
-  banksman finds in each setup.
-- Can banksman tell the subagents of one session apart? Checked with Claude Code 2.1 and with
+  background server keeps running after its session ends. `droidlock whoami` shows what
+  droidlock finds in each setup.
+- Can droidlock tell the subagents of one session apart? Checked with Claude Code 2.1 and with
   the Codex command-line tool 0.159: no. A subagent runs its commands in the agent process of
-  its parent, and `banksman whoami` shows the same agent process for both. Claude Code gives a
+  its parent, and `droidlock whoami` shows the same agent process for both. Claude Code gives a
   subagent the same `CLAUDE_CODE_SESSION_ID` as its parent and no value of its own. Codex gives
   it the same `CODEX_SESSION_ID` and its own `CODEX_THREAD_ID`. So the label of a holding is
-  what tells subagents apart (section 9). Should banksman scope labels by `CODEX_THREAD_ID` for
+  what tells subagents apart (section 9). Should droidlock scope labels by `CODEX_THREAD_ID` for
   Codex, although Claude Code has no such value?
 - Is the idle timeout longer than the longest silent period of a legitimate run, for
   example a cold build that also waits for a build slot? The log records the longest time
   between two touches of each lease that its holder released (section 10).
 - Some agents run their shell commands in a sandbox. On macOS, a sandboxed command cannot
-  start `ps`, because `ps` is a setuid program, and banksman needs `ps` to check owner
-  processes. So banksman must run outside the agent's sandbox. Which setting does each agent
+  start `ps`, because `ps` is a setuid program, and droidlock needs `ps` to check owner
+  processes. So droidlock must run outside the agent's sandbox. Which setting does each agent
   need for that?
 - The adb guard reads the process list with `ps` when the lease id does not decide, and on
   macOS that alone takes about 20 ms. Is the time that the guard adds a problem for a test that
@@ -2339,7 +2339,7 @@ Next:
   does not take the state of another worktree? It would then start a stopped AVD before it gets
   one that runs. How much memory and time does that cost on a typical machine?
 - Only a quarantined lease is kept outside `/tmp`. A void lease whose scripts still run, and
-  that no command reaps, is kept only in `/tmp`. If no banksman command runs for 3 days, a
+  that no command reaps, is kept only in `/tmp`. If no droidlock command runs for 3 days, a
   cleaner of temporary files can delete it before it is quarantined. Should every lease with
   registered scripts also be kept outside `/tmp`?
 

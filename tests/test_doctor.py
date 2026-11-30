@@ -1,4 +1,4 @@
-"""banksman admin doctor, with a temporary home directory, a fake SDK, and a PATH of the test."""
+"""droidlock admin doctor, with a temporary home directory, a fake SDK, and a PATH of the test."""
 
 import json
 import os
@@ -7,12 +7,12 @@ import sys
 import pytest
 from helpers import FakeAndroidCli, drain, edit_lease, hook, write_config
 
-from banksman import doctor, job, printed
-from banksman.cli import main
-from banksman.inventory import Decisions, Inventory, save_inventory
-from banksman.lease import Holder
-from banksman.store import Store
-from banksman.system import Machine
+from droidlock import doctor, job, printed
+from droidlock.cli import main
+from droidlock.inventory import Decisions, Inventory, save_inventory
+from droidlock.lease import Holder
+from droidlock.store import Store
+from droidlock.system import Machine
 
 FAKE_ADB = """#!/bin/sh
 case $1 in
@@ -69,10 +69,10 @@ def jobs(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def banksman_bin(tmp_path, monkeypatch):
+def droidlock_bin(tmp_path, monkeypatch):
     directory = tmp_path / "bin"
     directory.mkdir()
-    program = directory / "banksman"
+    program = directory / "droidlock"
     program.write_text("#!/bin/sh\n")
     program.chmod(0o755)
     set_path(monkeypatch, directory)
@@ -127,12 +127,12 @@ def statuses(found):
 
 
 def test_a_complete_setup_passes(
-    capsys, config_path, sdk, home, tmp_path, monkeypatch, banksman_bin
+    capsys, config_path, sdk, home, tmp_path, monkeypatch, droidlock_bin
 ):
     configure(config_path, BUILD + lab_kind(), sdk=sdk)
     save_inventory(Inventory(kinds={"lab": Decisions(allowed=("rack-1", "rack-3"))}))
     wrapper = save_wrapper(tmp_path / "guard", sdk / "platform-tools" / "adb")
-    set_path(monkeypatch, wrapper.parent, sdk / "platform-tools", banksman_bin)
+    set_path(monkeypatch, wrapper.parent, sdk / "platform-tools", droidlock_bin)
     save(home / doctor.GRADLE_INIT, printed.gradle_init())
     save(home / doctor.GRADLE_BUILD_SLOT, printed.build_slot())
     save(home / doctor.GRADLE_GUARD_INIT, printed.gradle_guard_init())
@@ -142,7 +142,7 @@ def test_a_complete_setup_passes(
     found = checks(capsys)
     assert statuses(found) == {
         "python": "ok",
-        "banksman": "ok",
+        "droidlock": "ok",
         "config": "ok",
         "inventory": "ok",
         "kind:lab": "ok",
@@ -153,6 +153,10 @@ def test_a_complete_setup_passes(
         "opencode-plugin": "skip",
         "opencode-plugin-package": "skip",
         "opencode-config": "skip",
+        "antigravity-plugin": "skip",
+        "antigravity-hooks": "skip",
+        "antigravity-hook": "skip",
+        "antigravity-skill": "skip",
         "gradle-init": "ok",
         "gradle-build-slot": "ok",
         "gradle-guard-init": "ok",
@@ -215,45 +219,45 @@ def test_the_text_shows_each_check_its_fix_and_the_counts(capsys, home, config_p
     skill = next(index for index, line in enumerate(lines) if "skill:codex" in line)
     assert lines[skill].split()[:2] == ["FAIL", "skill:codex"]
     path = home / doctor.SKILLS["codex"]
-    assert lines[skill + 1].split() == ["fix:", "banksman", "agent-guide", ">", str(path)]
+    assert lines[skill + 1].split() == ["fix:", "droidlock", "agent-guide", ">", str(path)]
     assert lines[-1] == "Failures: 1. Warnings: 1."
 
 
 def test_a_stale_skill_file_fails(capsys, home):
     guide = printed.agent_guide()
-    save(home / doctor.SKILLS["codex"], guide.replace("banksman", "banksman (an older one)", 1))
+    save(home / doctor.SKILLS["codex"], guide.replace("droidlock", "droidlock (an older one)", 1))
     found = checks(capsys, status=1)
     assert found["skill:codex"]["status"] == "fail"
-    assert "is not what this banksman prints" in found["skill:codex"]["detail"]
+    assert "is not what this droidlock prints" in found["skill:codex"]["detail"]
     assert found["skill:claude"]["status"] == "skip"
 
 
-def test_a_stale_wrapper_fails(capsys, config_path, sdk, tmp_path, monkeypatch, banksman_bin):
+def test_a_stale_wrapper_fails(capsys, config_path, sdk, tmp_path, monkeypatch, droidlock_bin):
     configure(config_path, sdk=sdk)
     wrapper = save_wrapper(tmp_path / "guard", sdk / "platform-tools" / "adb")
     # A wrapper of an earlier version, which did not stop a loop through the adb of the SDK.
     text = wrapper.read_text()
-    start, end = text.index('if [ -n "${BANKSMAN_GUARD:-}" ]'), text.index("# Not `command -v`")
+    start, end = text.index('if [ -n "${DROIDLOCK_GUARD:-}" ]'), text.index("# Not `command -v`")
     wrapper.write_text(text[:start] + text[end:])
-    set_path(monkeypatch, wrapper.parent, banksman_bin)
+    set_path(monkeypatch, wrapper.parent, droidlock_bin)
 
     found = checks(capsys, status=1)
     assert found["adb-path"]["status"] == "ok"
     assert found["adb-wrapper"] == {
         "check": "adb-wrapper",
         "status": "fail",
-        "detail": f"{wrapper} is not what this banksman prints, for example a copy from an"
+        "detail": f"{wrapper} is not what this droidlock prints, for example a copy from an"
         " earlier version",
-        "fix": f"banksman admin adb-shim > {wrapper}",
+        "fix": f"droidlock admin adb-shim > {wrapper}",
     }
 
 
 def test_a_wrapper_that_runs_another_adb_fails(
-    capsys, config_path, sdk, tmp_path, monkeypatch, banksman_bin
+    capsys, config_path, sdk, tmp_path, monkeypatch, droidlock_bin
 ):
     configure(config_path, sdk=sdk)
     wrapper = save_wrapper(tmp_path / "guard", tmp_path / "old sdk" / "platform-tools" / "adb")
-    set_path(monkeypatch, wrapper.parent, banksman_bin)
+    set_path(monkeypatch, wrapper.parent, droidlock_bin)
     found = checks(capsys, status=1)
     assert found["adb-wrapper"]["status"] == "fail"
     assert found["adb-wrapper"]["detail"] == (
@@ -263,11 +267,11 @@ def test_a_wrapper_that_runs_another_adb_fails(
 
 
 def test_a_wrapper_behind_the_sdk_on_the_path_fails(
-    capsys, config_path, sdk, tmp_path, monkeypatch, banksman_bin
+    capsys, config_path, sdk, tmp_path, monkeypatch, droidlock_bin
 ):
     configure(config_path, sdk=sdk)
     wrapper = save_wrapper(tmp_path / "guard", sdk / "platform-tools" / "adb")
-    set_path(monkeypatch, sdk / "platform-tools", wrapper.parent, banksman_bin)
+    set_path(monkeypatch, sdk / "platform-tools", wrapper.parent, droidlock_bin)
     found = checks(capsys, status=1)
     assert found["adb-path"] == {
         "check": "adb-path",
@@ -281,12 +285,12 @@ def test_a_wrapper_behind_the_sdk_on_the_path_fails(
 
 
 def test_a_wrapper_that_is_not_executable_fails(
-    capsys, config_path, sdk, tmp_path, monkeypatch, banksman_bin
+    capsys, config_path, sdk, tmp_path, monkeypatch, droidlock_bin
 ):
     configure(config_path, sdk=sdk)
     wrapper = save_wrapper(tmp_path / "guard", sdk / "platform-tools" / "adb")
     wrapper.chmod(0o644)
-    set_path(monkeypatch, wrapper.parent, sdk / "platform-tools", banksman_bin)
+    set_path(monkeypatch, wrapper.parent, sdk / "platform-tools", droidlock_bin)
     found = checks(capsys, status=1)
     assert found["adb-path"]["status"] == "fail"
     assert found["adb-path"]["fix"] == f"chmod +x {wrapper}"
@@ -303,22 +307,22 @@ def test_a_saved_wrapper_that_is_not_on_the_path_is_a_warning(capsys, config_pat
 
 @pytest.mark.parametrize("on_path", [True, False])
 def test_an_empty_file_in_place_of_the_wrapper_fails(
-    capsys, config_path, sdk, home, monkeypatch, banksman_bin, on_path
+    capsys, config_path, sdk, home, monkeypatch, droidlock_bin, on_path
 ):
-    # The redirection of a save empties the file before banksman runs, so a save whose banksman
+    # The redirection of a save empties the file before droidlock runs, so a save whose droidlock
     # did not run leaves an empty file, and adb then does nothing.
     configure(config_path, sdk=sdk)
     wrapper = save(home / doctor.ADB_WRAPPER, "")
     wrapper.chmod(0o755)
     if on_path:
-        set_path(monkeypatch, wrapper.parent, sdk / "platform-tools", banksman_bin)
+        set_path(monkeypatch, wrapper.parent, sdk / "platform-tools", droidlock_bin)
     found = checks(capsys, status=1)
     assert found["adb-path"]["status"] == ("ok" if on_path else "warn")
     assert found["adb-wrapper"] == {
         "check": "adb-wrapper",
         "status": "fail",
         "detail": f"{wrapper} is empty, so each adb call through it does nothing",
-        "fix": f"banksman admin adb-shim > {wrapper}",
+        "fix": f"droidlock admin adb-shim > {wrapper}",
     }
 
 
@@ -388,7 +392,7 @@ def test_a_missing_inventory_fails_when_a_kind_is_discovered(capsys, config_path
         "status": "fail",
         "detail": f"{inventory_path} does not exist, so agents can get no instance of the kinds"
         " lab",
-        "fix": "banksman admin discover",
+        "fix": "droidlock admin discover",
     }
     assert found["kind:lab"]["detail"] == "no instance is allowed; discovery finds 2 now"
 
@@ -418,7 +422,7 @@ def test_doctor_gives_the_command_that_fetches_the_catalogue_of_a_remote_kind(
         "status": "warn",
         "detail": "discovery failed: kind remote has no catalogue of models yet; only the"
         " operator can fetch it",
-        "fix": "banksman admin discover --kind remote",
+        "fix": "droidlock admin discover --kind remote",
     }
 
 
@@ -457,7 +461,7 @@ def test_the_gradle_guard_is_optional_and_the_doctor_says_how_to_install_it(caps
     configure(config_path)
     found = checks(capsys)
     assert found["gradle-guard-init"]["status"] == "skip"
-    assert found["gradle-guard-init"]["detail"].endswith("; banksman admin gradle-guard prints it")
+    assert found["gradle-guard-init"]["detail"].endswith("; droidlock admin gradle-guard prints it")
     assert found["gradle-guard"]["status"] == "skip"
 
 
@@ -472,7 +476,7 @@ def test_the_gradle_guard_init_script_without_its_part_is_a_warning(capsys, conf
         "every build on Gradle 7.4 and later says that its device tasks are not checked: "
     )
     assert found["gradle-guard"]["fix"] == (
-        f"mkdir -p {home / '.gradle' / 'banksman'} && banksman admin gradle-guard --part >"
+        f"mkdir -p {home / '.gradle' / 'droidlock'} && droidlock admin gradle-guard --part >"
         f" {home / doctor.GRADLE_GUARD}"
     )
 
@@ -483,7 +487,7 @@ def test_a_stale_gradle_guard_part_fails_and_a_part_alone_is_a_warning(capsys, c
     found = checks(capsys, status=1)
     assert statuses(found)["gradle-guard-init"] == "warn"
     assert found["gradle-guard-init"]["fix"] == (
-        f"banksman admin gradle-guard > {home / doctor.GRADLE_GUARD_INIT}"
+        f"droidlock admin gradle-guard > {home / doctor.GRADLE_GUARD_INIT}"
     )
     assert statuses(found)["gradle-guard"] == "fail"
 
@@ -498,7 +502,7 @@ def test_quarantined_leases_are_a_warning(capsys, state_dir):
     edit_lease(state_dir, "emu-1", quarantine)
     found = checks(capsys)
     assert found["quarantine"]["status"] == "warn"
-    assert found["quarantine"]["detail"] == "quarantined: emu-1; banksman status shows why"
+    assert found["quarantine"]["detail"] == "quarantined: emu-1; droidlock status shows why"
 
 
 def test_a_state_directory_that_others_can_write_fails(capsys, state_dir):
@@ -509,15 +513,15 @@ def test_a_state_directory_that_others_can_write_fails(capsys, state_dir):
     assert found["state-dir"]["fix"] == f"chmod go-w {state_dir}"
 
 
-def test_another_banksman_first_on_the_path_is_a_warning(capsys, tmp_path, monkeypatch):
-    other = tmp_path / "other" / "banksman"
+def test_another_droidlock_first_on_the_path_is_a_warning(capsys, tmp_path, monkeypatch):
+    other = tmp_path / "other" / "droidlock"
     save(other, "#!/bin/sh\n")
     monkeypatch.setattr(sys, "argv", [str(other), "admin", "doctor"])
     found = checks(capsys)
-    assert found["banksman"]["status"] == "warn"
+    assert found["droidlock"]["status"] == "warn"
     assert (
-        f"the banksman first on the PATH is {tmp_path / 'bin' / 'banksman'}, not {other}"
-        in (found["banksman"]["detail"])
+        f"the droidlock first on the PATH is {tmp_path / 'bin' / 'droidlock'}, not {other}"
+        in (found["droidlock"]["detail"])
     )
 
 
@@ -549,8 +553,8 @@ def reap_job(capsys):
     return next(check for check in found if check["check"] == "reap-job")
 
 
-def this_banksman():
-    # Under pytest, the program is not named banksman, so the job runs this Python.
+def this_droidlock():
+    # Under pytest, the program is not named droidlock, so the job runs this Python.
     return job.program(sys.argv[0])
 
 
@@ -561,29 +565,29 @@ def test_without_a_reap_job_the_timeouts_of_the_kinds_end_less(capsys, config_pa
     assert check["status"] == "warn"
     assert check["detail"] == (
         f"{path} does not exist, so the unused timeout of the kinds emulator ends no emulator,"
-        " and the free timeout of the kinds spare ends an emulator only when a banksman command"
+        " and the free timeout of the kinds spare ends an emulator only when a droidlock command"
         " runs"
     )
     assert check["fix"] == (
-        f"mkdir -p {path.parent} && banksman admin reap-agent > {path} &&"
+        f"mkdir -p {path.parent} && droidlock admin reap-agent > {path} &&"
         f" launchctl bootstrap gui/{os.getuid()} {path}"
     )
 
 
 def test_a_saved_reap_job_that_launchd_has_loaded_passes(capsys, config_path, sdk, home, jobs):
     configure(config_path, TIMED, sdk=sdk)
-    path = save(home / job.LAUNCH_AGENT, job.launchd(this_banksman()))
+    path = save(home / job.LAUNCH_AGENT, job.launchd(this_droidlock()))
     jobs.loaded = True
     check = reap_job(capsys)
     assert (check["status"], check["detail"]) == (
         "ok",
-        f"{path} runs {sys.executable} -m banksman reap every 5 minutes",
+        f"{path} runs {sys.executable} -m droidlock reap every 5 minutes",
     )
-    assert jobs.calls == [["/bin/launchctl", "print", f"gui/{os.getuid()}/banksman.reap"]]
+    assert jobs.calls == [["/bin/launchctl", "print", f"gui/{os.getuid()}/droidlock.reap"]]
 
 
 def test_a_saved_reap_job_that_launchd_has_not_loaded_is_a_warning(capsys, home):
-    path = save(home / job.LAUNCH_AGENT, job.launchd(this_banksman()))
+    path = save(home / job.LAUNCH_AGENT, job.launchd(this_droidlock()))
     check = reap_job(capsys)
     assert check["status"] == "warn"
     assert "launchd has not loaded it" in check["detail"]
@@ -592,28 +596,28 @@ def test_a_saved_reap_job_that_launchd_has_not_loaded_is_a_warning(capsys, home)
 
 def test_a_saved_reap_job_that_differs_or_cannot_run_fails(capsys, home, jobs):
     jobs.loaded = True
-    printed_job = job.launchd(this_banksman())
+    printed_job = job.launchd(this_droidlock())
     path = save(home / job.LAUNCH_AGENT, printed_job.replace("300", "600"))
     check = reap_job(capsys)
     assert (check["status"], check["detail"]) == ("fail", doctor._differs(path))
-    assert check["fix"].startswith(f"launchctl bootout gui/{os.getuid()}/banksman.reap; ")
-    save(path, job.launchd(("/no/such/banksman",)))
+    assert check["fix"].startswith(f"launchctl bootout gui/{os.getuid()}/droidlock.reap; ")
+    save(path, job.launchd(("/no/such/droidlock",)))
     check = reap_job(capsys)
     assert check["status"] == "fail"
-    assert "/no/such/banksman is not an executable file" in check["detail"]
+    assert "/no/such/droidlock is not an executable file" in check["detail"]
 
 
-def test_a_reap_job_of_another_banksman_is_a_warning(capsys, home, jobs, banksman_bin):
+def test_a_reap_job_of_another_droidlock_is_a_warning(capsys, home, jobs, droidlock_bin):
     jobs.loaded = True
-    other = str(banksman_bin / "banksman")
+    other = str(droidlock_bin / "droidlock")
     save(home / job.LAUNCH_AGENT, job.launchd((other,)))
     check = reap_job(capsys)
     assert check["status"] == "warn"
-    assert f"runs {other} reap, but this banksman is {sys.executable} -m banksman" in (
+    assert f"runs {other} reap, but this droidlock is {sys.executable} -m droidlock" in (
         check["detail"]
     )
     # The job is loaded, so launchd must unload it before it loads the new file.
-    assert check["fix"].startswith(f"launchctl bootout gui/{os.getuid()}/banksman.reap; ")
+    assert check["fix"].startswith(f"launchctl bootout gui/{os.getuid()}/droidlock.reap; ")
 
 
 def test_the_reap_job_of_cron_is_a_line_of_the_crontab(
@@ -623,14 +627,14 @@ def test_the_reap_job_of_cron_is_a_line_of_the_crontab(
     configure(config_path, TIMED, sdk=sdk)
     check = reap_job(capsys)
     assert check["status"] == "warn"
-    assert check["detail"].startswith("no line of the crontab runs banksman reap, so")
-    jobs.crontab = f"MAILTO=me\n{job.cron_line(this_banksman())}\n"
+    assert check["detail"].startswith("no line of the crontab runs droidlock reap, so")
+    jobs.crontab = f"MAILTO=me\n{job.cron_line(this_droidlock())}\n"
     check = reap_job(capsys)
     assert (check["status"], check["detail"]) == (
         "ok",
-        f"the crontab runs {sys.executable} -m banksman reap every 5 minutes",
+        f"the crontab runs {sys.executable} -m droidlock reap every 5 minutes",
     )
-    jobs.crontab = "*/10 * * * * /opt/banksman reap\n"
+    jobs.crontab = "*/10 * * * * /opt/droidlock reap\n"
     assert reap_job(capsys)["status"] == "fail"
     # launchd is not asked on such a system.
     assert {call[0] for call in jobs.calls} == {"crontab"}
@@ -669,7 +673,7 @@ def save_opencode(home, plugin=True, listed=True):
 
 
 def test_the_opencode_shim_and_plugin_pass(
-    capsys, home, sdk, tmp_path, monkeypatch, banksman_bin, config_path
+    capsys, home, sdk, tmp_path, monkeypatch, droidlock_bin, config_path
 ):
     configure(config_path, sdk=sdk)
     save_wrapper(home / doctor.ADB_WRAPPER.parent, sdk / "platform-tools" / "adb")
@@ -678,7 +682,7 @@ def test_the_opencode_shim_and_plugin_pass(
         monkeypatch,
         home / doctor.OPENCODE_SHIM.parent,
         sdk / "platform-tools",
-        banksman_bin,
+        droidlock_bin,
     )
     found = checks(capsys)
     assert statuses(found)["opencode-shim"] == "ok"

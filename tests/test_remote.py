@@ -23,14 +23,14 @@ from helpers import (
     write_config,
 )
 
-from banksman import cli as banksman_cli
-from banksman import remote
-from banksman.cli import main
-from banksman.config import Android, Kind
-from banksman.inventory import Decisions, Inventory, load_inventory, save_inventory
-from banksman.lease import Holder
-from banksman.store import Choice, Need, Store, default_state_dir
-from banksman.system import Machine
+from droidlock import cli as droidlock_cli
+from droidlock import remote
+from droidlock.cli import main
+from droidlock.config import Android, Kind
+from droidlock.inventory import Decisions, Inventory, load_inventory, save_inventory
+from droidlock.lease import Holder
+from droidlock.store import Choice, Need, Store, default_state_dir
+from droidlock.system import Machine
 
 PROJECT = FakeAndroidCli.PROJECT
 # Invented reservation ids: real ones never go into the repository.
@@ -95,7 +95,7 @@ PRINT_ARGUMENT = "import sys; print(sys.argv[1])"
 # The command writes its serial argument and the handle in its environment to a file.
 SHOW = (
     "import os, sys;"
-    " open(sys.argv[2], 'w').write(sys.argv[1] + ' ' + os.environ['BANKSMAN_HANDLE'])"
+    " open(sys.argv[2], 'w').write(sys.argv[1] + ' ' + os.environ['DROIDLOCK_HANDLE'])"
 )
 
 
@@ -359,7 +359,7 @@ def test_without_a_catalogue_agents_see_that_only_the_operator_can_fetch_it(
         "note: kind remote: kind remote has no catalogue of models yet; only the operator can"
         " fetch it"
     ) in out
-    assert "banksman admin" not in out
+    assert "droidlock admin" not in out
     assert cli.calls() == []
 
 
@@ -376,7 +376,7 @@ def test_the_allowed_models_are_free_and_paid_without_a_call_of_the_tool(
     assert (rows["tokay:34"]["KIND"], rows["tokay:34"]["STATE"]) == ("remote (paid)", "free")
     assert rows["r11:30"]["FORM"] == "watch"
     assert "the catalogue of models was fetched 3 days ago; only the operator can renew it" in out
-    assert "banksman admin" not in out
+    assert "droidlock admin" not in out
     assert cli.calls() == []
 
 
@@ -402,7 +402,7 @@ def test_a_connected_model_has_its_serial_handle_and_end(capsys, config_path, sd
     assert shown["tokay:35"]["serial"] is None
 
 
-def test_a_connection_that_banksman_did_not_make_is_mapped_by_the_device(sdk, cli, config_path):
+def test_a_connection_that_droidlock_did_not_make_is_mapped_by_the_device(sdk, cli, config_path):
     configure(config_path, sdk, cli)
     save_catalogue()
     cli.connected({SECOND: 50066})
@@ -665,7 +665,7 @@ def test_a_start_that_is_stopped_leaves_the_reservation_to_the_next_command(
     lifecycle(cli, create=create_answer(cli, pause=5))
     arguments = ["acquire", "--where", "codename=tokay", "--paid", "--start"]
     process = subprocess.Popen(
-        [sys.executable, "-m", "banksman", *arguments],
+        [sys.executable, "-m", "droidlock", *arguments],
         env={**os.environ, "PYTHONPATH": SRC},
         start_new_session=True,
         stdout=subprocess.DEVNULL,
@@ -698,7 +698,7 @@ def test_with_no_wait_the_start_of_a_remote_device_goes_on_after_acquire(
     owner = ["--owner-pid", str(os.getpid())]
     arguments = ["--holding", "ui", "--where", "codename=tokay", "--paid", "--start", "--no-wait"]
     done = subprocess.run(
-        [sys.executable, "-m", "banksman", "acquire", *arguments, *owner],
+        [sys.executable, "-m", "droidlock", "acquire", *arguments, *owner],
         env={**os.environ, "PYTHONPATH": SRC},
         capture_output=True,
         text=True,
@@ -800,7 +800,7 @@ def test_a_run_of_a_paid_holding_takes_paid_and_needs_no_new_one(
         err = capsys.readouterr().err
         assert status == 0, err
         assert shown.read_text().split() == ["localhost:49522", FIRST]
-        note = f"banksman: note: run {way} needs no --paid, because its leases are held already"
+        note = f"droidlock: note: run {way} needs no --paid, because its leases are held already"
         assert (note in err) == (way is not None), err
     assert [call for call in cli.calls() if "create" in call] == [
         "device remote create tokay/34 --connect"
@@ -858,7 +858,7 @@ def test_a_kept_device_that_cannot_be_connected_gives_the_new_leases_back(
     assert sorted(leases()) == ["tokay:34"]
 
 
-def test_a_later_start_keeps_a_reservation_that_banksman_created(
+def test_a_later_start_keeps_a_reservation_that_droidlock_created(
     capsys, config_path, sdk, cli, state_dir
 ):
     values, _ = start_one(capsys, config_path, sdk, cli)
@@ -867,7 +867,7 @@ def test_a_later_start_keeps_a_reservation_that_banksman_created(
     lifecycle(cli, listed=LIST)
     status, again, err = acquire(capsys, "--where", "codename=tokay", "--paid", "--start")
     assert (status, again["HANDLE"]) == (0, FIRST), err
-    # banksman created the reservation, but not for this request, which only adopted it.
+    # droidlock created the reservation, but not for this request, which only adopted it.
     assert (values["STARTED"], again["STARTED"]) == ("true", "false")
     assert sessions()[FIRST].created is True
     edit_lease(state_dir, "tokay:34", lambda data: data["awake"].update(hard_deadline=0))
@@ -879,7 +879,7 @@ def test_a_take_back_removes_a_reservation_whose_recorded_end_has_passed(
     capsys, config_path, sdk, cli, state_dir
 ):
     start_one(capsys, config_path, sdk, cli)
-    # The holder extended the reservation by hand, so the end that banksman recorded is old.
+    # The holder extended the reservation by hand, so the end that droidlock recorded is old.
     with remote.changing_sessions(kind()) as records:
         records[FIRST] = replace(records[FIRST], ends=time.time() - 600)
     assert FIRST in sessions()
@@ -897,7 +897,7 @@ def test_a_record_goes_only_after_the_longest_life_of_a_reservation():
     assert list(sessions()) == [FIRST]
 
 
-def test_a_void_lease_ends_the_reservation_that_banksman_created(
+def test_a_void_lease_ends_the_reservation_that_droidlock_created(
     capsys, config_path, sdk, cli, state_dir
 ):
     start_one(capsys, config_path, sdk, cli)
@@ -912,7 +912,7 @@ def test_a_take_back_that_ends_after_the_discovery_of_a_request_makes_it_look_ag
     capsys, config_path, sdk, cli, state_dir, monkeypatch
 ):
     start_one(capsys, config_path, sdk, cli)
-    search = banksman_cli.search
+    search = droidlock_cli.search
     looks = []
 
     def taken_back_meanwhile(*arguments, **options):
@@ -928,7 +928,7 @@ def test_a_take_back_that_ends_after_the_discovery_of_a_request_makes_it_look_ag
         looks.append(found)
         return found
 
-    monkeypatch.setattr(banksman_cli, "search", taken_back_meanwhile)
+    monkeypatch.setattr(droidlock_cli, "search", taken_back_meanwhile)
     status, values, err = acquire(
         capsys, "--where", "codename=tokay", "--where", "api=34", "--paid"
     )
@@ -969,7 +969,7 @@ def test_a_take_back_that_fails_quarantines_the_model(
     assert leases()["tokay:34"].state == "quarantined"
 
 
-def test_a_void_lease_leaves_a_reservation_that_banksman_did_not_create(
+def test_a_void_lease_leaves_a_reservation_that_droidlock_did_not_create(
     capsys, config_path, sdk, cli, state_dir
 ):
     start_one(capsys, config_path, sdk, cli, listed=LIST)
@@ -996,14 +996,14 @@ def test_a_release_keeps_the_reservation_for_the_next_request(capsys, config_pat
     assert cli.calls().count("device remote create tokay/34 --connect") == 1
 
 
-def test_release_with_end_removes_the_reservation_that_banksman_created(
+def test_release_with_end_removes_the_reservation_that_droidlock_created(
     capsys, config_path, sdk, cli, tmp_path, monkeypatch
 ):
     work_in(monkeypatch, tmp_path / "tree-a")
     values, _ = start_one(capsys, config_path, sdk, cli)
     assert main(["release", "--lease", values["LEASE"], "--end"]) == 0
     assert capsys.readouterr().out == (
-        "Released tokay:34: banksman ended its instance, and it is free.\n"
+        "Released tokay:34: droidlock ended its instance, and it is free.\n"
     )
     assert cli.calls()[-1] == f"device remote remove {FIRST}"
     assert (leases(), sessions()) == ({}, {})
@@ -1032,7 +1032,7 @@ def test_release_with_end_during_the_start_removes_the_reservation_that_the_star
     created["pause"] = 2
     lifecycle(cli, create=created)
     process = subprocess.Popen(
-        [sys.executable, "-m", "banksman", "acquire", "--where", "codename=tokay", "--paid"]
+        [sys.executable, "-m", "droidlock", "acquire", "--where", "codename=tokay", "--paid"]
         + ["--start"],
         env={**os.environ, "PYTHONPATH": SRC},
         start_new_session=True,
@@ -1048,8 +1048,8 @@ def test_release_with_end_during_the_start_removes_the_reservation_that_the_star
     # The holder gives the lease back before the start knows the reservation.
     assert main(["release", "--lease", lease["lease_id"], "--end"]) == 0
     assert capsys.readouterr().out == (
-        f"Released tokay:34: it is free when banksman process {process.pid} has ended its reset,"
-        " and banksman has ended its instance, if it started it.\n"
+        f"Released tokay:34: it is free when droidlock process {process.pid} has ended its reset,"
+        " and droidlock has ended its instance, if it started it.\n"
     )
     # The start goes on, and its acquire fails, because the lease is not held any more.
     assert process.wait(timeout=60) == 1
@@ -1058,13 +1058,13 @@ def test_release_with_end_during_the_start_removes_the_reservation_that_the_star
     assert (leases(), sessions()) == ({}, {})
 
 
-def test_release_with_end_keeps_a_reservation_that_banksman_did_not_create(
+def test_release_with_end_keeps_a_reservation_that_droidlock_did_not_create(
     capsys, config_path, sdk, cli
 ):
     values, _ = start_one(capsys, config_path, sdk, cli, listed=LIST)
     assert main(["release", "--lease", values["LEASE"], "--end"]) == 0
     assert capsys.readouterr().out == (
-        f"Released tokay:34: it is free. banksman did not create its reservation {FIRST}, so it"
+        f"Released tokay:34: it is free. droidlock did not create its reservation {FIRST}, so it"
         " keeps it.\n"
     )
     assert not any("remove" in call for call in cli.calls())
@@ -1137,10 +1137,10 @@ def test_a_new_reservation_of_the_model_is_another_device(
     assert again["STARTED"] == "true"
 
 
-# Devices that banksman did not start.
+# Devices that droidlock did not start.
 
 
-def test_a_connection_that_banksman_did_not_make_is_unmanaged_and_in_use(
+def test_a_connection_that_droidlock_did_not_make_is_unmanaged_and_in_use(
     capsys, config_path, sdk, cli
 ):
     configure(config_path, sdk, cli)
@@ -1154,11 +1154,11 @@ def test_a_connection_that_banksman_did_not_make_is_unmanaged_and_in_use(
     assert shown["tokay:34"]["state"] == "free"
     status, _, err = acquire(capsys, "--where", "codename=OP573DL1", "--paid", "--start")
     assert status == 4
-    assert "OP573DL1:34 runs, but banksman did not start it" in err
+    assert "OP573DL1:34 runs, but droidlock did not start it" in err
     assert not any("create" in call for call in cli.calls())
 
 
-def test_with_grant_a_connection_that_banksman_did_not_make_is_granted(
+def test_with_grant_a_connection_that_droidlock_did_not_make_is_granted(
     capsys, config_path, sdk, cli
 ):
     configure(config_path, sdk, cli, remote_keys='unmanaged = "grant"\n')
@@ -1175,7 +1175,7 @@ def test_a_release_records_the_reservation_that_the_holder_made(capsys, config_p
     adb_lists(sdk, [])
     status, values, err = acquire(capsys, "--where", "codename=OP573DL1", "--paid")
     assert (status, values["STATE"]) == (0, "ready"), err
-    # The holder reserves the model by hand, and banksman sees the connection while it holds it.
+    # The holder reserves the model by hand, and droidlock sees the connection while it holds it.
     cli.connected({SECOND: 50066})
     adb_lists(sdk, [50066], {50066: OPPO_GETPROP})
     assert main(["status"]) == 0
@@ -1187,7 +1187,7 @@ def test_a_release_records_the_reservation_that_the_holder_made(capsys, config_p
     assert (status, again["HANDLE"]) == (0, SECOND), err
 
 
-def test_a_void_lease_records_a_reservation_that_banksman_has_no_record_of(
+def test_a_void_lease_records_a_reservation_that_droidlock_has_no_record_of(
     capsys, config_path, sdk, cli, state_dir
 ):
     configure(config_path, sdk, cli)

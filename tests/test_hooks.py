@@ -9,13 +9,13 @@ from dataclasses import replace
 import pytest
 from helpers import SRC, hook
 
-from banksman import hooks
-from banksman.config import Kind
-from banksman.lease import READY, Lease
-from banksman.system import Machine
+from droidlock import hooks
+from droidlock.config import Kind
+from droidlock.lease import READY, Lease
+from droidlock.system import Machine
 
 # These tests run hooks that are new Python interpreters. Every process that a test signals is
-# one that the test started, directly or through banksman.
+# one that the test started, directly or through droidlock.
 
 LEASE = Lease(
     lease_id="lease-1",
@@ -85,7 +85,7 @@ def test_a_hook_gets_the_resource_and_the_kind_a_fixed_directory_and_no_input(tm
     out = tmp_path / "out"
     code = (
         "import os, sys\n"
-        "values = [os.environ['BANKSMAN_RESOURCE'], os.environ['BANKSMAN_KIND'], os.getcwd()]\n"
+        "values = [os.environ['DROIDLOCK_RESOURCE'], os.environ['DROIDLOCK_KIND'], os.getcwd()]\n"
         "open(sys.argv[1], 'w').write(' '.join(values) + '|' + sys.stdin.read())\n"
     )
     assert hooks.run(hook(code, str(out)), LEASE, timeout=30) is None
@@ -94,16 +94,16 @@ def test_a_hook_gets_the_resource_and_the_kind_a_fixed_directory_and_no_input(tm
 
 SHOW_SERIALS = (
     "import os, sys\n"
-    "values = [os.environ.get(name, '-') for name in ('BANKSMAN_SERIAL', 'ANDROID_SERIAL')]\n"
+    "values = [os.environ.get(name, '-') for name in ('DROIDLOCK_SERIAL', 'ANDROID_SERIAL')]\n"
     "open(sys.argv[1], 'w').write(' '.join(values))\n"
 )
 
 
 def test_a_hook_gets_the_serial_and_an_android_hook_gets_android_serial(tmp_path, monkeypatch):
     # A hook runs in the environment of whichever command reaps, for example a command of
-    # another lease that banksman run started.
+    # another lease that droidlock run started.
     monkeypatch.setenv("ANDROID_SERIAL", "emulator-5560")
-    monkeypatch.setenv("BANKSMAN_SERIAL", "emulator-5560")
+    monkeypatch.setenv("DROIDLOCK_SERIAL", "emulator-5560")
     out = tmp_path / "out"
     addressed = replace(LEASE, serial="emulator-5554", serial_seen=1000.0)
     shown = []
@@ -153,19 +153,19 @@ def test_a_hook_that_does_not_end_is_killed_with_the_programs_it_started(tmp_pat
 
 RUNS_A_HOOK = """
 import json, sys
-from banksman import hooks
-from banksman.lease import Lease
+from droidlock import hooks
+from droidlock.lease import Lease
 hooks.run(sys.argv[2:], Lease.from_json(json.loads(sys.argv[1])), timeout=60)
 """
 
 
 @pytest.mark.parametrize("signum", [signal.SIGTERM, signal.SIGHUP, signal.SIGKILL])
 def test_a_hook_ends_when_its_command_is_stopped(tmp_path, signum):
-    # A caller can stop banksman while its hook runs, for example at the end of a timeout. The
+    # A caller can stop droidlock while its hook runs, for example at the end of a timeout. The
     # next reaper would otherwise start a second copy of the hook.
     pid_file = tmp_path / "hook"
     command = shell_hook('echo $$ > "$1.new" && mv "$1.new" "$1" && exec sleep 60', pid_file)
-    banksman = subprocess.Popen(
+    droidlock = subprocess.Popen(
         [sys.executable, "-c", RUNS_A_HOOK, json.dumps(LEASE.to_json()), *command],
         env={**os.environ, "PYTHONPATH": SRC},
     )
@@ -174,12 +174,12 @@ def test_a_hook_ends_when_its_command_is_stopped(tmp_path, signum):
         while not pid_file.exists():
             assert time.monotonic() < give_up, "the hook did not start"
             time.sleep(0.01)
-        banksman.send_signal(signum)
-        banksman.wait(timeout=30)
+        droidlock.send_signal(signum)
+        droidlock.wait(timeout=30)
         _wait_until_ended(int(pid_file.read_text()))
     finally:
-        banksman.kill()
-        banksman.wait()
+        droidlock.kill()
+        droidlock.wait()
 
 
 def test_a_command_that_is_interrupted_kills_its_hook(monkeypatch):

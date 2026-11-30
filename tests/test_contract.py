@@ -10,8 +10,8 @@ import re
 import pytest
 import shapes
 
-from banksman.cli import main
-from banksman.history import ACQUIRE, GUARD, OTHER_HOLDER, REFUSED, RELEASE, Event, Process
+from droidlock.cli import main
+from droidlock.history import ACQUIRE, GUARD, OTHER_HOLDER, REFUSED, RELEASE, Event, Process
 
 VERSION = {"schema": 6, "version": "0.1.0", "lease_schema": 6}
 FREE = {

@@ -1,29 +1,29 @@
 #!/bin/sh
-# A stand-in for banksman in the tests of a project's scripts. Put it on PATH as `banksman`.
+# A stand-in for droidlock in the tests of a project's scripts. Put it on PATH as `droidlock`.
 #
-# It appends each call to the file that BANKSMAN_STUB_LOG names, one line for each call. acquire
+# It appends each call to the file that DROIDLOCK_STUB_LOG names, one line for each call. acquire
 # prints a grant of the resource stub-0 with the lease stub-lease and the serial stub-serial, or
-# keeps the lease that --lease names, or exits with BANKSMAN_STUB_STATUS, for example 4 for a
+# keeps the lease that --lease names, or exits with DROIDLOCK_STUB_STATUS, for example 4 for a
 # machine whose devices are all in use. The grant has PREVIOUS=other and STARTED=false, or the
-# values of BANKSMAN_STUB_PREVIOUS and BANKSMAN_STUB_STARTED. run runs the command after -- as
-# banksman run --lease runs it for a device: with the serial stub-serial in BANKSMAN_SERIAL,
-# BANKSMAN_SERIALS, and ANDROID_SERIAL, with the resource stub-0, or the one that --resource
-# names, in BANKSMAN_RESOURCE and BANKSMAN_RESOURCES, with the lease stub-lease, or the one that
-# --lease names, in BANKSMAN_LEASE, also for --holding, and with each argument {serial},
+# values of DROIDLOCK_STUB_PREVIOUS and DROIDLOCK_STUB_STARTED. run runs the command after -- as
+# droidlock run --lease runs it for a device: with the serial stub-serial in DROIDLOCK_SERIAL,
+# DROIDLOCK_SERIALS, and ANDROID_SERIAL, with the resource stub-0, or the one that --resource
+# names, in DROIDLOCK_RESOURCE and DROIDLOCK_RESOURCES, with the lease stub-lease, or the one that
+# --lease names, in DROIDLOCK_LEASE, also for --holding, and with each argument {serial},
 # {resource}, {serials}, and {resources} replaced. Every other command does nothing.
 
-if [ -n "${BANKSMAN_STUB_LOG:-}" ]; then
-    printf '%s\n' "$*" >>"$BANKSMAN_STUB_LOG"
+if [ -n "${DROIDLOCK_STUB_LOG:-}" ]; then
+    printf '%s\n' "$*" >>"$DROIDLOCK_STUB_LOG"
 fi
 case $1 in
     acquire)
-        if [ -n "${BANKSMAN_STUB_STATUS:-}" ]; then
-            exit "$BANKSMAN_STUB_STATUS"
+        if [ -n "${DROIDLOCK_STUB_STATUS:-}" ]; then
+            exit "$DROIDLOCK_STUB_STATUS"
         fi
         lease=stub-lease
         kept=false
-        previous=${BANKSMAN_STUB_PREVIOUS:-other}
-        started=${BANKSMAN_STUB_STARTED:-false}
+        previous=${DROIDLOCK_STUB_PREVIOUS:-other}
+        started=${DROIDLOCK_STUB_STARTED:-false}
         while [ "$#" -gt 0 ]; do
             if [ "$1" = --lease ]; then
                 lease=$2
@@ -39,13 +39,13 @@ case $1 in
         ;;
     run)
         shift
-        unset BANKSMAN_ACCOUNTS BANKSMAN_HANDLE
-        export BANKSMAN_KIND=stub BANKSMAN_SERIAL=stub-serial ANDROID_SERIAL=stub-serial
-        export BANKSMAN_SERIALS=stub-serial BANKSMAN_RESOURCE=stub-0 BANKSMAN_LEASE=stub-lease
+        unset DROIDLOCK_ACCOUNTS DROIDLOCK_HANDLE
+        export DROIDLOCK_KIND=stub DROIDLOCK_SERIAL=stub-serial ANDROID_SERIAL=stub-serial
+        export DROIDLOCK_SERIALS=stub-serial DROIDLOCK_RESOURCE=stub-0 DROIDLOCK_LEASE=stub-lease
         while [ "$#" -gt 0 ]; do
             case $1 in
-                --resource) BANKSMAN_RESOURCE=$2 ;;
-                --lease) BANKSMAN_LEASE=$2 ;;
+                --resource) DROIDLOCK_RESOURCE=$2 ;;
+                --lease) DROIDLOCK_LEASE=$2 ;;
                 --)
                     shift
                     break
@@ -53,13 +53,13 @@ case $1 in
             esac
             shift
         done
-        export BANKSMAN_RESOURCES="$BANKSMAN_RESOURCE"
-        # Only a whole argument is replaced, as banksman run does.
+        export DROIDLOCK_RESOURCES="$DROIDLOCK_RESOURCE"
+        # Only a whole argument is replaced, as droidlock run does.
         for argument; do
             shift
             case $argument in
                 '{serial}' | '{serials}') set -- "$@" stub-serial ;;
-                '{resource}' | '{resources}') set -- "$@" "$BANKSMAN_RESOURCE" ;;
+                '{resource}' | '{resources}') set -- "$@" "$DROIDLOCK_RESOURCE" ;;
                 *) set -- "$@" "$argument" ;;
             esac
         done

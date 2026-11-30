@@ -3,7 +3,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "banksman"
+name = "droidlock"
 dynamic = ["version"]
 description = "Lease shared devices and emulators to parallel coding agents on one machine."
 readme = "README.md"
@@ -36,18 +36,18 @@ Issues = "https://github.com/Twinsen81/banksman/issues"
 test = ["pytest>=7"]
 
 [project.scripts]
-banksman = "banksman.launcher:main"
+droidlock = "droidlock.launcher:main"
 
 [tool.hatch.version]
-path = "src/banksman/__init__.py"
+path = "src/droidlock/__init__.py"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/banksman"]
+packages = ["src/droidlock"]
 
 [tool.hatch.build.targets.sdist]
 # Anchored with "/": a pattern without it, such as "tests", also matches in any directory below.
 include = [
-    "/src/banksman",
+    "/src/droidlock",
     "/tests",
     "/docs",
     "/scripts",

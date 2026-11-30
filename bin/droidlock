@@ -1,0 +1,14 @@
+#!/bin/sh
+# Run the droidlock-opencode fork from this checkout, without a virtualenv.
+# The package has no runtime dependencies outside the Python standard library.
+SELF=$0
+while [ -L "$SELF" ]; do
+    LINK=$(readlink "$SELF")
+    case $LINK in
+        /*) SELF=$LINK ;;
+        *) SELF=$(dirname "$SELF")/$LINK ;;
+    esac
+done
+ROOT=$(CDPATH= cd -- "$(dirname -- "$SELF")/.." && pwd)
+PYTHONPATH="$ROOT/src${PYTHONPATH:+:$PYTHONPATH}" \
+    exec python3 -m droidlock "$@"

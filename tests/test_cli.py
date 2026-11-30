@@ -8,11 +8,11 @@ from contextlib import suppress
 import pytest
 from helpers import SRC, age_lease, edit_lease, hook, reap_in_child, table_rows, write_config
 
-from banksman import LEASE_SCHEMA, OUTPUT_SCHEMA, __version__
-from banksman.cli import main
-from banksman.lease import Holder
-from banksman.store import Store
-from banksman.system import Machine
+from droidlock import LEASE_SCHEMA, OUTPUT_SCHEMA, __version__
+from droidlock.cli import main
+from droidlock.lease import Holder
+from droidlock.store import Store
+from droidlock.system import Machine
 
 OWNER = "/work/tree-a"
 
@@ -31,7 +31,7 @@ def test_version_flag(capsys):
         main(["--version"])
     assert exc.value.code == 0
     assert capsys.readouterr().out.strip() == (
-        f"banksman {__version__} (output schema {OUTPUT_SCHEMA}, lease schema {LEASE_SCHEMA})"
+        f"droidlock {__version__} (output schema {OUTPUT_SCHEMA}, lease schema {LEASE_SCHEMA})"
     )
 
 
@@ -177,7 +177,7 @@ def test_an_unsafe_state_directory_is_an_error(capsys, state_dir):
     state_dir.mkdir()
     state_dir.chmod(0o777)
     assert main(["status"]) == 1
-    assert capsys.readouterr().err.startswith("banksman: group or others can write to")
+    assert capsys.readouterr().err.startswith("droidlock: group or others can write to")
 
 
 def test_a_killed_owner_frees_its_lease(state_dir):
@@ -205,7 +205,7 @@ def test_a_killed_owner_frees_its_lease(state_dir):
 
 def test_reap_runs_the_on_void_hook_of_the_kind(capsys, state_dir, config_path, tmp_path):
     out = tmp_path / "out"
-    code = "import os, sys; open(sys.argv[1], 'w').write(os.environ['BANKSMAN_RESOURCE'])"
+    code = "import os, sys; open(sys.argv[1], 'w').write(os.environ['DROIDLOCK_RESOURCE'])"
     write_config(config_path, f"[kinds.emulator]\non_void = {json.dumps(hook(code, str(out)))}\n")
     Store(state_dir, Machine()).acquire("emu-1", "emulator", Holder(OWNER))
     age_lease(state_dir, "emu-1", 21 * 60)
@@ -239,7 +239,7 @@ def test_on_void_gets_the_serial_that_discovery_finds_at_the_take_back(
     capsys, state_dir, config_path, tmp_path, instances, shown
 ):
     out = tmp_path / "out"
-    code = "import os, sys; open(sys.argv[1], 'w').write(os.environ.get('BANKSMAN_SERIAL', '-'))"
+    code = "import os, sys; open(sys.argv[1], 'w').write(os.environ.get('DROIDLOCK_SERIAL', '-'))"
     found = "raise SystemExit(1)" if instances is None else (
         f"print({json.dumps(json.dumps({'schema': 1, 'instances': instances}))})"
     )
@@ -266,7 +266,7 @@ def test_a_failing_on_void_hook_quarantines_the_lease(capsys, state_dir, config_
     assert main(["status"]) == 0
     captured = capsys.readouterr()
     assert captured.err == (
-        "banksman: cannot take back emu-1: the on_void hook failed with exit status 3\n"
+        "droidlock: cannot take back emu-1: the on_void hook failed with exit status 3\n"
     )
     (row,) = table_rows(captured.out)
     assert (row["RESOURCE"], row["KIND"], row["STATE"]) == ("emu-1", "emulator", "quarantined")
@@ -276,13 +276,13 @@ def test_a_configuration_error_stops_the_commands_that_reap(capsys, config_path)
     write_config(config_path, "[kinds.build]\ncuont = 4\n")
     for command in (["status"], ["reap"]):
         assert main(command) == 1
-        assert capsys.readouterr().err.startswith(f"banksman: {config_path}: kinds.build.cuont: ")
+        assert capsys.readouterr().err.startswith(f"droidlock: {config_path}: kinds.build.cuont: ")
     assert main(["version"]) == 0
 
 
 def test_no_command_prints_help(capsys):
     assert main([]) == 2
-    assert "usage: banksman" in capsys.readouterr().out
+    assert "usage: droidlock" in capsys.readouterr().out
 
 
 def test_abbreviated_flags_are_refused():
@@ -303,7 +303,7 @@ def test_check_exits_3_when_the_lease_is_lost(capsys, state_dir):
     assert main(["check", "--resource", "phone-1", "--lease", lease.lease_id]) == 0
     assert main(["check", "--resource", "phone-1", "--lease", "an-earlier-lease"]) == 3
     assert capsys.readouterr().err == (
-        "banksman: the lease is lost: phone-1 has another lease now\n"
+        "droidlock: the lease is lost: phone-1 has another lease now\n"
     )
     age_lease(state_dir, "phone-1", 21 * 60)
     assert main(["check", "--resource", "phone-1", "--lease", lease.lease_id]) == 3
@@ -317,7 +317,7 @@ def test_a_script_enters_and_leaves_a_lease(capsys, state_dir):
         assert main(["enter", *arguments, "--pgid", str(script.pid)]) == 0
         (shown,) = leases_shown(capsys)
         assert shown["users"] == [{"pid": script.pid, "pgid": script.pid}]
-        # The script still runs, and it is not the process that runs banksman.
+        # The script still runs, and it is not the process that runs droidlock.
         assert main(["leave", *arguments]) == 1
         assert "of the script still runs" in capsys.readouterr().err
         script.kill()
@@ -360,15 +360,15 @@ def test_enter_refuses_a_group_that_holds_a_fake_agent(capsys, state_dir):
 SCRIPT_WITH_A_CHECK_LOOP = f"""
 import os, signal, subprocess, sys, time
 resource, lease = sys.argv[1], sys.argv[2]
-banksman = [sys.executable, "-m", "banksman"]
+droidlock = [sys.executable, "-m", "droidlock"]
 work = subprocess.Popen([sys.executable, "-c", {SLEEP!r}], process_group=0)
 subprocess.run(
-    [*banksman, "enter", "--resource", resource, "--lease", lease, "--pid", str(os.getpid()),
+    [*droidlock, "enter", "--resource", resource, "--lease", lease, "--pid", str(os.getpid()),
      "--pgid", str(work.pid)],
     check=True,
 )
 print(work.pid, flush=True)
-check = [*banksman, "check", "--resource", resource, "--lease", lease]
+check = [*droidlock, "check", "--resource", resource, "--lease", lease]
 while subprocess.run(check, stderr=subprocess.DEVNULL).returncode == 0:
     time.sleep(0.05)
 os.killpg(work.pid, signal.SIGKILL)
@@ -392,7 +392,7 @@ def test_a_script_whose_lease_is_revoked_ends_by_its_own_check_loop(state_dir):
     try:
         work = _work(script)
         _revoke(state_dir)
-        # The script ended by itself: banksman sent it no signal.
+        # The script ended by itself: droidlock sent it no signal.
         assert script.wait(timeout=60) == 0
         (reaped,) = reap_in_child(state_dir)
         assert (reaped["void_reason"], reaped["outcome"]) == ("hard_cap", "released")
@@ -422,9 +422,9 @@ def test_by_default_a_script_that_does_not_stop_quarantines_its_lease(
             edit_lease(state_dir, "phone-1", lambda data: data["awake"].update(drain_deadline=0))
         assert main(["status"]) == 0
         assert capsys.readouterr().err == (
-            f"banksman: quarantined phone-1: its scripts still run after the drain timeout:"
-            f" pid {script.pid} in group {work[0]}. Stopping is off for kind device, so banksman"
-            " sent them no signal. When they have ended, run: banksman admin release --force"
+            f"droidlock: quarantined phone-1: its scripts still run after the drain timeout:"
+            f" pid {script.pid} in group {work[0]}. Stopping is off for kind device, so droidlock"
+            " sent them no signal. When they have ended, run: droidlock admin release --force"
             " --resource phone-1\n"
         )
         assert script.poll() is None

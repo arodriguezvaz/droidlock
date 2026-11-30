@@ -1,12 +1,12 @@
-"""banksman admin install-opencode: the plan, the files that it writes, and its removal."""
+"""droidlock admin install-opencode: the plan, the files that it writes, and its removal."""
 
 import json
 import os
 import stat
 from pathlib import Path
 
-from banksman import doctor, install, printed
-from banksman.cli import main
+from droidlock import doctor, install, printed
+from droidlock.cli import main
 
 
 def options(home, config_path, **changes):
@@ -28,7 +28,7 @@ def test_a_plan_writes_nothing(tmp_path, config_path):
     assert not config_path.exists()
 
 
-def test_an_install_writes_the_files_of_this_banksman(tmp_path, config_path):
+def test_an_install_writes_the_files_of_this_droidlock(tmp_path, config_path):
     result = install.plan(options(tmp_path, config_path))
     written = install.apply(result)
     assert len(written) == len(result.changes)
@@ -151,7 +151,7 @@ def test_write_config_does_not_add_a_listed_plugin_twice(tmp_path, config_path):
     document = tmp_path / doctor.OPENCODE_CONFIG_FILES[0]
     document.parent.mkdir(parents=True)
     document.write_text(
-        '{\n  "plugins": [\n    {"package": "banksman-opencode"}\n  ]\n}\n'
+        '{\n  "plugins": [\n    {"package": "droidlock-opencode"}\n  ]\n}\n'
     )
     result = install.plan(options(tmp_path, config_path, write_config=True))
     action = next((each for each in result.actions if each.path == document), None)
@@ -179,6 +179,6 @@ def test_a_dry_run_of_the_command_writes_nothing(capsys, tmp_path, config_path, 
 
 def test_the_assets_travel_with_the_package():
     assert printed.opencode_shim().startswith("#!")
-    assert "banksman-opencode" in printed.opencode_plugin()
+    assert "droidlock-opencode" in printed.opencode_plugin()
     assert json.loads(printed.opencode_plugin_package())["name"] == doctor.OPENCODE_PLUGIN_NAME
     assert "[kinds.emulator]" in printed.opencode_config()

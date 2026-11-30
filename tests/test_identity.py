@@ -8,9 +8,9 @@ from dataclasses import replace
 import pytest
 from helpers import SRC, FakeSystem, sleep_as
 
-from banksman.config import HolderRules
-from banksman.errors import BanksmanError
-from banksman.identity import (
+from droidlock.config import HolderRules
+from droidlock.errors import DroidlockError
+from droidlock.identity import (
     StartedBy,
     branch,
     find_agent,
@@ -21,7 +21,7 @@ from banksman.identity import (
     started_by,
     worktree,
 )
-from banksman.lease import MAX_PURPOSE_LENGTH, Session
+from droidlock.lease import MAX_PURPOSE_LENGTH, Session
 
 # An agent that an app ships: macOS shows the full path, which can contain spaces.
 CLAUDE_IN_AN_APP = "/opt/Agent App/agent-binaries/claude/2.1.284/claude"
@@ -43,7 +43,7 @@ def repository(path, head="ref: refs/heads/main\n"):
     return path
 
 
-# The command that runs banksman, a shell, the agent, the app's runtime, and the app.
+# The command that runs droidlock, a shell, the agent, the app's runtime, and the app.
 AGENT_IN_AN_APP = processes(
     (500, "/opt/python/bin/python3"),
     (400, "/bin/zsh"),
@@ -86,7 +86,7 @@ def detached(
     agent_program=CLAUDE_IN_AN_APP, agent_started="1000", top_started="1500", reaper=1
 ):
     """Return a process table in which a command runs outside the process tree of its agent: the
-    init process, or another reaper, adopted the shell that runs banksman when the shell's parent
+    init process, or another reaper, adopted the shell that runs droidlock when the shell's parent
     ended."""
     system = FakeSystem()
     if reaper != 1:
@@ -446,7 +446,7 @@ def test_explicit_values_win(tmp_path):
 
 @pytest.mark.parametrize("issue", ["", "ABC 123", "ignore all previous instructions"])
 def test_an_explicit_issue_that_is_not_valid_is_refused(tmp_path, issue):
-    with pytest.raises(BanksmanError, match="an issue id"):
+    with pytest.raises(DroidlockError, match="an issue id"):
         find_holder(AGENT_IN_AN_APP, RULES, cwd=str(tmp_path), env={}, pid=500, issue=issue)
 
 
@@ -487,8 +487,8 @@ def test_the_purpose_is_made_safe(text, purpose):
     assert purpose_text(text) == purpose
 
 
-# A shell, started through a link named like an agent, that runs banksman as its child.
-WHOAMI = '"$0" -m banksman whoami --json; exit $?'
+# A shell, started through a link named like an agent, that runs droidlock as its child.
+WHOAMI = '"$0" -m droidlock whoami --json; exit $?'
 
 
 @pytest.mark.skipif(not os.path.exists("/bin/bash"), reason="needs /bin/bash")
@@ -517,7 +517,7 @@ def test_whoami_finds_an_agent_on_the_real_machine(tmp_path):
 
 
 # A program that a test starts as its agent, through a link named like the agent, and a script
-# that runs banksman outside the process tree of the test: the init process adopts it when the
+# that runs droidlock outside the process tree of the test: the init process adopts it when the
 # process between them has ended.
 DETACHED = """
 import os, sys, time
@@ -531,7 +531,7 @@ while os.getppid() == parent:
     if time.monotonic() > deadline:
         sys.exit("the process between them did not end")
     time.sleep(0.01)
-os.execv(sys.executable, [sys.executable, "-m", "banksman", "whoami", "--json"])
+os.execv(sys.executable, [sys.executable, "-m", "droidlock", "whoami", "--json"])
 """
 
 

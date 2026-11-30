@@ -1,4 +1,4 @@
-"""banksman run: a command in a process group of its own, fenced by its lease."""
+"""droidlock run: a command in a process group of its own, fenced by its lease."""
 
 import json
 import os
@@ -15,15 +15,15 @@ from contextlib import suppress
 import pytest
 from helpers import SRC, FakeSdk, edit_lease, hook, reap_in_child, write_config
 
-from banksman import leader
-from banksman import run as runs
-from banksman.cli import main
-from banksman import hooks
-from banksman.history import History
-from banksman.inventory import Decisions, Inventory, save_inventory
-from banksman.lease import Holder, Timeouts
-from banksman.store import Choice, Need, Store
-from banksman.system import Machine
+from droidlock import leader
+from droidlock import run as runs
+from droidlock.cli import main
+from droidlock import hooks
+from droidlock.history import History
+from droidlock.inventory import Decisions, Inventory, save_inventory
+from droidlock.lease import Holder, Timeouts
+from droidlock.store import Choice, Need, Store
+from droidlock.system import Machine
 
 OWNER = "/work/tree-a"
 # A drain timeout of 2 seconds makes a run check its lease every half second.
@@ -31,7 +31,7 @@ FAST = Timeouts(drain_timeout=2)
 # The command prints its process group, and the users that the lease file lists while it runs.
 SHOW_USERS = """
 import json, os, sys
-lease = json.load(open(os.path.join(os.environ["BANKSMAN_STATE_DIR"], "phone-1.json")))
+lease = json.load(open(os.path.join(os.environ["DROIDLOCK_STATE_DIR"], "phone-1.json")))
 print(json.dumps({"pgid": os.getpgrp(), "users": lease["users"],
                   "env": [os.environ.get(name) for name in sys.argv[1:]]}))
 """
@@ -56,10 +56,10 @@ def lease_on(state_dir, timeouts=FAST, owner_pid=None):
     )
 
 
-def banksman(*arguments, **options):
-    """Start banksman in a process of its own, in a session without a terminal."""
+def droidlock(*arguments, **options):
+    """Start droidlock in a process of its own, in a session without a terminal."""
     return subprocess.Popen(
-        [sys.executable, "-m", "banksman", *arguments],
+        [sys.executable, "-m", "droidlock", *arguments],
         env={**os.environ, "PYTHONPATH": SRC},
         start_new_session=True,
         text=True,
@@ -82,8 +82,8 @@ def runs_now(pid, started):
 
 def test_the_group_is_registered_before_the_command_starts_and_left_after_it(state_dir):
     lease = lease_on(state_dir)
-    names = ("BANKSMAN_RESOURCE", "BANKSMAN_KIND", "BANKSMAN_LEASE", "BANKSMAN_SERIAL")
-    process = banksman(
+    names = ("DROIDLOCK_RESOURCE", "DROIDLOCK_KIND", "DROIDLOCK_LEASE", "DROIDLOCK_SERIAL")
+    process = droidlock(
         "run", "--lease", lease.lease_id, "--resource", "phone-1", "--",
         sys.executable, "-c", SHOW_USERS, *names,
         stdout=subprocess.PIPE,
@@ -91,7 +91,7 @@ def test_the_group_is_registered_before_the_command_starts_and_left_after_it(sta
     status, out, _ = finish(process)
     assert status == 0
     shown = json.loads(out)
-    # The group that banksman created for the command, led by another process than banksman.
+    # The group that droidlock created for the command, led by another process than droidlock.
     assert shown["pgid"] != process.pid
     assert [(user["pid"], user["pgid"]) for user in shown["users"]] == [
         (shown["pgid"], shown["pgid"])
@@ -104,35 +104,35 @@ def test_the_group_is_registered_before_the_command_starts_and_left_after_it(sta
 def test_run_passes_on_the_exit_status_of_a_command_that_fails(state_dir):
     lease = lease_on(state_dir)
     arguments = ["run", "--lease", lease.lease_id, "--resource", "phone-1", "--"]
-    assert finish(banksman(*arguments, sys.executable, "-c", "raise SystemExit(7)"))[0] == 7
-    # A command that a signal ends makes banksman end by the same signal.
+    assert finish(droidlock(*arguments, sys.executable, "-c", "raise SystemExit(7)"))[0] == 7
+    # A command that a signal ends makes droidlock end by the same signal.
     killed = "import os, signal; os.kill(os.getpid(), signal.SIGTERM)"
-    assert finish(banksman(*arguments, sys.executable, "-c", killed))[0] == -signal.SIGTERM
+    assert finish(droidlock(*arguments, sys.executable, "-c", killed))[0] == -signal.SIGTERM
     assert lease_file(state_dir)["users"] == []
 
 
 def test_a_command_that_cannot_start_exits_127(state_dir):
     lease = lease_on(state_dir)
-    process = banksman(
+    process = droidlock(
         "run", "--lease", lease.lease_id, "--resource", "phone-1", "--", "no-such-program-here",
         stderr=subprocess.PIPE,
     )
     status, _, err = finish(process)
     assert status == 127
-    assert err.startswith("banksman: cannot run no-such-program-here: ")
+    assert err.startswith("droidlock: cannot run no-such-program-here: ")
 
 
 def test_a_lease_that_is_not_held_runs_no_command(state_dir, tmp_path):
     lease_on(state_dir)
     marker = tmp_path / "ran"
-    process = banksman(
+    process = droidlock(
         "run", "--lease", "an-earlier-lease", "--resource", "phone-1", "--",
         sys.executable, "-c", f"open({str(marker)!r}, 'w')",
         stderr=subprocess.PIPE,
     )
     status, _, err = finish(process)
     assert status == 3
-    assert err == "banksman: the lease is lost: phone-1 has another lease now\n"
+    assert err == "droidlock: the lease is lost: phone-1 has another lease now\n"
     assert not marker.exists()
 
 
@@ -140,7 +140,7 @@ def test_a_lost_lease_stops_the_group_and_frees_the_resource_after_the_group_has
     state_dir,
 ):
     lease = lease_on(state_dir)
-    process = banksman(
+    process = droidlock(
         "run", "--lease", lease.lease_id, "--resource", "phone-1", "--",
         sys.executable, "-c", SLOW_TO_STOP,
         stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -159,7 +159,7 @@ def test_a_lost_lease_stops_the_group_and_frees_the_resource_after_the_group_has
         status, _, err = finish(process)
         assert status == 3
         # The lease is void, or draining when the reaper was first.
-        assert err.startswith("banksman: the lease is lost: the lease on phone-1 is ")
+        assert err.startswith("droidlock: the lease is lost: the lease on phone-1 is ")
         assert err.endswith("; the command was stopped\n")
         assert not runs_now(*command)
         (reaped,) = reap_in_child(state_dir)
@@ -177,12 +177,12 @@ def test_a_command_that_fails_after_its_lease_is_lost_reports_the_lost_lease(
     lease = lease_on(state_dir, Timeouts())
     revoke = (
         "import json, os, sys\n"
-        "path = os.path.join(os.environ['BANKSMAN_STATE_DIR'], 'phone-1.json')\n"
+        "path = os.path.join(os.environ['DROIDLOCK_STATE_DIR'], 'phone-1.json')\n"
         "data = json.load(open(path)); data['awake']['hard_deadline'] = 0\n"
         "json.dump(data, open(path, 'w'))\n"
         f"sys.exit({exit_status})\n"
     )
-    process = banksman(
+    process = droidlock(
         "run", "--lease", lease.lease_id, "--resource", "phone-1", "--",
         sys.executable, "-c", revoke,
         stderr=subprocess.PIPE,
@@ -196,9 +196,9 @@ def test_with_stopping_on_the_reaper_stops_the_group_and_the_run_says_that_the_l
     state_dir, config_path
 ):
     write_config(config_path, "[kinds.device]\nstop = true\n")
-    # This test process is the owner, so the reaper may signal the group that banksman created.
+    # This test process is the owner, so the reaper may signal the group that droidlock created.
     lease = lease_on(state_dir, Timeouts(), owner_pid=os.getpid())
-    process = banksman(
+    process = droidlock(
         "run", "--lease", lease.lease_id, "--resource", "phone-1", "--",
         sys.executable, "-c", "import os, time; print(os.getpid(), flush=True); time.sleep(60)",
         stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -213,7 +213,7 @@ def test_with_stopping_on_the_reaper_stops_the_group_and_the_run_says_that_the_l
         assert (reaped["void_reason"], reaped["outcome"]) == ("hard_cap", "released")
         status, _, err = finish(process)
         assert status == 3
-        assert err.startswith("banksman: the lease is lost: ")
+        assert err.startswith("droidlock: the lease is lost: ")
         assert not runs_now(*command)
     finally:
         _clean_up(process, command)
@@ -252,9 +252,9 @@ def test_run_waits_for_the_processes_that_the_command_left_in_its_group(state_di
     assert lease_file(state_dir)["users"] == []
 
 
-def test_the_command_ends_when_banksman_ends(state_dir, tmp_path):
+def test_the_command_ends_when_droidlock_ends(state_dir, tmp_path):
     lease = lease_on(state_dir)
-    process = banksman(
+    process = droidlock(
         "run", "--lease", lease.lease_id, "--resource", "phone-1", "--",
         sys.executable, "-c", SLOW_TO_STOP,
         stdout=subprocess.PIPE,
@@ -280,13 +280,13 @@ def test_run_where_leases_a_resource_for_the_command_and_gives_it_back(
     write_config(config_path, '[holder]\nagents = []\n[kinds.sdk]\ncount = 1\nowner_grace = "0s"\n')
     show = (
         "import json, os;"
-        " lease = json.load(open(os.path.join(os.environ['BANKSMAN_STATE_DIR'], 'sdk-0.json')));"
-        " print(json.dumps({'env': [os.environ['BANKSMAN_RESOURCE'], os.environ['BANKSMAN_KIND'],"
-        " os.environ['BANKSMAN_LEASE']], 'lease': [lease['lease_id'], lease['owner_pid'],"
+        " lease = json.load(open(os.path.join(os.environ['DROIDLOCK_STATE_DIR'], 'sdk-0.json')));"
+        " print(json.dumps({'env': [os.environ['DROIDLOCK_RESOURCE'], os.environ['DROIDLOCK_KIND'],"
+        " os.environ['DROIDLOCK_LEASE']], 'lease': [lease['lease_id'], lease['owner_pid'],"
         " lease['purpose']]}));"
         " raise SystemExit(5)"
     )
-    process = banksman(
+    process = droidlock(
         "run", "--where", "kind=sdk", "--for", "create an AVD", "--",
         sys.executable, "-c", show,
         stdout=subprocess.PIPE,
@@ -296,7 +296,7 @@ def test_run_where_leases_a_resource_for_the_command_and_gives_it_back(
     shown = json.loads(out)
     lease_id = shown["lease"][0]
     assert shown["env"] == ["sdk-0", "sdk", lease_id]
-    # The lease belongs to the run: its owner process is banksman itself.
+    # The lease belongs to the run: its owner process is droidlock itself.
     assert shown["lease"][1:] == [process.pid, "create an AVD"]
     assert not (state_dir / "sdk-0.json").exists()
     events, _ = History(log_path).read()
@@ -315,20 +315,20 @@ def test_a_mutex_runs_one_command_at_a_time(state_dir, config_path, tmp_path):
         "print('holding', flush=True)\n"
         f"while not os.path.exists({str(go)!r}): time.sleep(0.05)\n"
     )
-    first = banksman(
+    first = droidlock(
         "run", "--where", "kind=sdk", "--", sys.executable, "-c", wait_for_go,
         stdout=subprocess.PIPE,
     )
     try:
         assert first.stdout.readline() == "holding\n"
-        second = banksman(
+        second = droidlock(
             "run", "--where", "kind=sdk", "--",
             sys.executable, "-c", f"open({str(marker)!r}, 'w')",
             stderr=subprocess.PIPE,
         )
         status, _, err = finish(second)
         assert status == 4
-        assert err == "banksman: every matching resource is in use: sdk-0\n"
+        assert err == "droidlock: every matching resource is in use: sdk-0\n"
         assert not marker.exists()
     finally:
         go.touch()
@@ -357,7 +357,7 @@ RUN_NEEDS = "run needs one of --lease and --resource, --holding, or --where, and
         ),
         (
             ["--where", "kind=sdk", "--resource", "r", "--", "true"],
-            "run --resource needs --lease or --holding; with --where, banksman chooses it",
+            "run --resource needs --lease or --holding; with --where, droidlock chooses it",
         ),
         (
             ["--lease", "x", "--resource", "r", "--owner-pid", "1", "--", "true"],
@@ -365,14 +365,14 @@ RUN_NEEDS = "run needs one of --lease and --resource, --holding, or --where, and
         ),
         (
             ["--lease", "x", "--resource", "r"],
-            "give the command after --, for example: banksman run --lease <id> --resource <name>"
+            "give the command after --, for example: droidlock run --lease <id> --resource <name>"
             " -- ./run-tests",
         ),
     ],
 )
 def test_run_refuses_options_that_do_not_go_together(capsys, arguments, message):
     assert main(["run", *arguments]) == 1
-    assert capsys.readouterr().err == f"banksman: {message}\n"
+    assert capsys.readouterr().err == f"droidlock: {message}\n"
 
 
 def test_the_check_interval_follows_the_timeouts_of_the_lease(state_dir):
@@ -392,7 +392,7 @@ READ_A_LINE = (
 
 
 def at_terminal(lease, code, *, input_from_terminal=True):
-    """Start banksman run as the leader of a new session with a terminal, as a login shell
+    """Start droidlock run as the leader of a new session with a terminal, as a login shell
     would start it. Return its pid and the other side of the terminal."""
     env = {**os.environ, "PYTHONPATH": SRC}
     arguments = ["run", "--lease", lease.lease_id, "--resource", "phone-1", "--"]
@@ -403,7 +403,7 @@ def at_terminal(lease, code, *, input_from_terminal=True):
                 os.dup2(os.open(os.devnull, os.O_RDONLY), 0)
             os.execve(
                 sys.executable,
-                [sys.executable, "-m", "banksman", *arguments, sys.executable, "-c", code],
+                [sys.executable, "-m", "droidlock", *arguments, sys.executable, "-c", code],
                 env,
             )
         finally:
@@ -420,7 +420,7 @@ def test_at_a_terminal_the_command_reads_input_and_gets_ctrl_c(state_dir):
         os.write(terminal, b"\x03")
         _read_until(terminal, "never printed", timeout=5)
         _, status = os.waitpid(pid, 0)
-        # The command ended by Ctrl-C, and banksman ends by the same signal.
+        # The command ended by Ctrl-C, and droidlock ends by the same signal.
         assert os.WIFSIGNALED(status) and os.WTERMSIG(status) == signal.SIGINT
         assert lease_file(state_dir)["users"] == []
     finally:
@@ -450,7 +450,7 @@ def test_a_signal_that_the_caller_ignores_stays_ignored(state_dir):
         " signal.getsignal(signal.SIGTERM) == signal.SIG_IGN)"
     )
     process = subprocess.Popen(
-        [sys.executable, "-m", "banksman", "run", "--lease", lease.lease_id,
+        [sys.executable, "-m", "droidlock", "run", "--lease", lease.lease_id,
          "--resource", "phone-1", "--", sys.executable, "-c", show],
         env={**os.environ, "PYTHONPATH": SRC},
         start_new_session=True,
@@ -533,7 +533,7 @@ def test_ctrl_z_stops_the_job_and_fg_continues_the_command(state_dir):
     try:
         _read_until(terminal, "$ ")
         command = (
-            f"{sys.executable} -m banksman run --lease {lease.lease_id} --resource phone-1 --"
+            f"{sys.executable} -m droidlock run --lease {lease.lease_id} --resource phone-1 --"
             f" {sys.executable} -c \"{READ_A_LINE}\"\n"
         )
         os.write(terminal, command.encode())
@@ -593,7 +593,7 @@ def _read_until(terminal, text, timeout=30.0):
 
 
 def _clean_up(process, command):
-    # Only processes that this test started: banksman leads its own session, and the command
+    # Only processes that this test started: droidlock leads its own session, and the command
     # is signalled only while it is the same process.
     if process.poll() is None:
         # The process can end after the poll: see test_the_leader_forwards_a_signal_to_the_command.
@@ -613,7 +613,7 @@ def _clean_up(process, command):
 
 SHOW_COMMAND = """
 import json, os, sys
-names = ("BANKSMAN_SERIAL", "ANDROID_SERIAL")
+names = ("DROIDLOCK_SERIAL", "ANDROID_SERIAL")
 print(json.dumps({"argv": sys.argv[1:], "env": [os.environ.get(name) for name in names]}))
 """
 
@@ -637,7 +637,7 @@ def grant(capsys, *arguments):
 
 
 def shown_by(lease_id, *arguments, resource="qa_phone"):
-    process = banksman(
+    process = droidlock(
         "run", "--lease", lease_id, "--resource", resource, "--",
         sys.executable, "-c", SHOW_COMMAND, *arguments,
         stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -683,14 +683,14 @@ def test_without_a_serial_the_command_finds_no_device(android_sdk, capsys, tmp_p
     values = grant(capsys, "--where", "kind=emulator")
     assert "SERIAL" not in values
     marker = tmp_path / "ran"
-    process = banksman(
+    process = droidlock(
         "run", "--lease", values["LEASE"], "--resource", "qa_phone", "--",
         sys.executable, "-c", f"open({str(marker)!r}, 'w')", "--device", "{serial}",
         stderr=subprocess.PIPE,
     )
     status, _, err = finish(process)
     assert status == 1
-    assert err.startswith("banksman: the serial of qa_phone is not known, so {serial} cannot be")
+    assert err.startswith("droidlock: the serial of qa_phone is not known, so {serial} cannot be")
     assert not marker.exists()
     # Without {serial}, the command runs, and ANDROID_SERIAL names no device.
     status, shown, err = shown_by(values["LEASE"])
@@ -723,9 +723,9 @@ def test_a_serial_that_discovery_cannot_confirm_does_not_reach_the_command(
 
 def test_the_serial_of_a_caller_does_not_reach_the_command(state_dir, monkeypatch):
     # The command of another kind keeps the ANDROID_SERIAL of its caller, for example of a run
-    # that the command runs in. banksman sets BANKSMAN_SERIAL only from the lease.
+    # that the command runs in. droidlock sets DROIDLOCK_SERIAL only from the lease.
     monkeypatch.setenv("ANDROID_SERIAL", "emulator-5560")
-    monkeypatch.setenv("BANKSMAN_SERIAL", "emulator-5560")
+    monkeypatch.setenv("DROIDLOCK_SERIAL", "emulator-5560")
     lease = lease_on(state_dir)
     status, shown, _ = shown_by(lease.lease_id, resource="phone-1")
     assert (status, shown["env"]) == (0, [None, "emulator-5560"])
@@ -735,7 +735,7 @@ def test_run_where_replaces_the_resource_and_refuses_an_unknown_serial(
     state_dir, config_path, log_path, tmp_path
 ):
     write_config(config_path, "[holder]\nagents = []\n[kinds.port]\ninstances = [\"9101\"]\n")
-    process = banksman(
+    process = droidlock(
         "run", "--where", "kind=port", "--", sys.executable, "-c", SHOW_COMMAND, "--port",
         "{resource}", "{serial}x",
         stdout=subprocess.PIPE,
@@ -744,7 +744,7 @@ def test_run_where_replaces_the_resource_and_refuses_an_unknown_serial(
     # Only a whole argument is replaced.
     assert (status, json.loads(out)["argv"]) == (0, ["--port", "9101", "{serial}x"])
     marker = tmp_path / "ran"
-    process = banksman(
+    process = droidlock(
         "run", "--where", "kind=port", "--",
         sys.executable, "-c", f"open({str(marker)!r}, 'w')", "{serial}",
         stderr=subprocess.PIPE,
@@ -765,11 +765,11 @@ ME = ["--owner-pid", str(os.getpid())]
 # the lease file of each resource of the run lists while it runs.
 SHOW_RUN = """
 import json, os, sys
-names = ("BANKSMAN_RESOURCES", "BANKSMAN_SERIALS", "BANKSMAN_LEASE", "BANKSMAN_RESOURCE",
-         "BANKSMAN_KIND", "BANKSMAN_SERIAL", "ANDROID_SERIAL")
-state = os.environ["BANKSMAN_STATE_DIR"]
+names = ("DROIDLOCK_RESOURCES", "DROIDLOCK_SERIALS", "DROIDLOCK_LEASE", "DROIDLOCK_RESOURCE",
+         "DROIDLOCK_KIND", "DROIDLOCK_SERIAL", "ANDROID_SERIAL")
+state = os.environ["DROIDLOCK_STATE_DIR"]
 users = {}
-for resource in os.environ["BANKSMAN_RESOURCES"].split(","):
+for resource in os.environ["DROIDLOCK_RESOURCES"].split(","):
     lease = json.load(open(os.path.join(state, resource + ".json")))
     users[resource] = [user["pgid"] for user in lease["users"]]
 print(json.dumps({"argv": sys.argv[1:], "pgid": os.getpgrp(), "users": users,
@@ -806,7 +806,7 @@ def two_phones(tmp_path, config_path):
 
 
 def shown_in_run(options, *arguments):
-    process = banksman(
+    process = droidlock(
         "run", "--holding", "tests", *ME, *options, "--",
         sys.executable, "-c", SHOW_RUN, *arguments,
         stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -827,14 +827,14 @@ def test_a_holding_of_two_devices_runs_one_command_under_both_leases(
     assert (status, err) == (0, "")
     assert shown["argv"] == ["emulator-5554,emulator-5556", "--names", "qa_phone,qa_phone2"]
     # The variables of one lease are not set. ANDROID_SERIAL names no device, so that adb
-    # without -s does not choose one, and BANKSMAN_LEASE names the holding for the adb guard.
+    # without -s does not choose one, and DROIDLOCK_LEASE names the holding for the adb guard.
     assert shown["env"] == {
-        "BANKSMAN_RESOURCES": "qa_phone,qa_phone2",
-        "BANKSMAN_SERIALS": "emulator-5554,emulator-5556",
-        "BANKSMAN_LEASE": values["A_LEASE"],
-        "BANKSMAN_RESOURCE": None,
-        "BANKSMAN_KIND": None,
-        "BANKSMAN_SERIAL": None,
+        "DROIDLOCK_RESOURCES": "qa_phone,qa_phone2",
+        "DROIDLOCK_SERIALS": "emulator-5554,emulator-5556",
+        "DROIDLOCK_LEASE": values["A_LEASE"],
+        "DROIDLOCK_RESOURCE": None,
+        "DROIDLOCK_KIND": None,
+        "DROIDLOCK_SERIAL": None,
         "ANDROID_SERIAL": hooks.NO_SERIAL,
     }
     # The group of the command is registered with both leases, and leaves both.
@@ -845,24 +845,24 @@ def test_a_holding_of_two_devices_runs_one_command_under_both_leases(
     options = ["--resource", "qa_phone2", "--resource", "qa_phone"]
     status, shown, _ = shown_in_run(options, "{serials}", "{resources}")
     assert (status, shown["argv"]) == (0, ["emulator-5556,emulator-5554", "qa_phone2,qa_phone"])
-    assert shown["env"]["BANKSMAN_LEASE"] == values["B_LEASE"]
+    assert shown["env"]["DROIDLOCK_LEASE"] == values["B_LEASE"]
     # Under one lease, the run is as before, and the lists have one value.
     status, shown, _ = shown_in_run(["--resource", "qa_phone2"], "{serial}", "{serials}")
     assert (status, shown["argv"]) == (0, ["emulator-5556", "emulator-5556"])
     assert shown["env"] == {
-        "BANKSMAN_RESOURCES": "qa_phone2",
-        "BANKSMAN_SERIALS": "emulator-5556",
-        "BANKSMAN_LEASE": values["B_LEASE"],
-        "BANKSMAN_RESOURCE": "qa_phone2",
-        "BANKSMAN_KIND": "emulator",
-        "BANKSMAN_SERIAL": "emulator-5556",
+        "DROIDLOCK_RESOURCES": "qa_phone2",
+        "DROIDLOCK_SERIALS": "emulator-5556",
+        "DROIDLOCK_LEASE": values["B_LEASE"],
+        "DROIDLOCK_RESOURCE": "qa_phone2",
+        "DROIDLOCK_KIND": "emulator",
+        "DROIDLOCK_SERIAL": "emulator-5556",
         "ANDROID_SERIAL": "emulator-5556",
     }
     for placeholder in ("{serial}", "{resource}"):
         status, shown, err = shown_in_run([], placeholder)
         assert (status, shown) == (1, None)
         assert err.startswith(
-            f"banksman: the command runs under several leases: qa_phone, qa_phone2, so"
+            f"droidlock: the command runs under several leases: qa_phone, qa_phone2, so"
             f" {placeholder} cannot be replaced. Use {placeholder[:-1]}s}}"
         )
 
@@ -883,7 +883,7 @@ def test_a_holding_of_a_device_and_an_account_gives_the_serial_of_the_device(
     assert (status, err) == (0, "")
     assert shown["argv"] == ["emulator-5554", f"{account},qa_phone"]
     # The run has one device, so adb without -s and the connected tests of Gradle use it.
-    assert (shown["env"]["BANKSMAN_SERIALS"], shown["env"]["ANDROID_SERIAL"]) == (
+    assert (shown["env"]["DROIDLOCK_SERIALS"], shown["env"]["ANDROID_SERIAL"]) == (
         "emulator-5554",
         "emulator-5554",
     )
@@ -897,7 +897,7 @@ def test_a_device_whose_serial_is_not_known_is_named_and_left_out(two_phones, ca
         "--as", "a", "--where", "avd=qa_phone", "--as", "b", "--where", "avd=qa_phone2",
     )
     marker = tmp_path / "ran"
-    process = banksman(
+    process = droidlock(
         "run", "--holding", "tests", *ME, "--",
         sys.executable, "-c", f"open({str(marker)!r}, 'w')", "{serials}",
         stderr=subprocess.PIPE,
@@ -905,20 +905,20 @@ def test_a_device_whose_serial_is_not_known_is_named_and_left_out(two_phones, ca
     status, _, err = finish(process)
     assert status == 1
     assert err.startswith(
-        "banksman: the serial of qa_phone2 is not known, so {serials} cannot be replaced: the"
+        "droidlock: the serial of qa_phone2 is not known, so {serials} cannot be replaced: the"
         " instance does not run"
     )
     assert not marker.exists()
-    # Without {serials}, the command runs with the serials that are known, and banksman says
+    # Without {serials}, the command runs with the serials that are known, and droidlock says
     # which device is left out.
     status, shown, err = shown_in_run([])
     assert status == 0
-    assert (shown["env"]["BANKSMAN_SERIALS"], shown["env"]["ANDROID_SERIAL"]) == (
+    assert (shown["env"]["DROIDLOCK_SERIALS"], shown["env"]["ANDROID_SERIAL"]) == (
         "emulator-5554",
         hooks.NO_SERIAL,
     )
     assert err == (
-        "banksman: the serial of qa_phone2 is not known, so BANKSMAN_SERIALS does not list it\n"
+        "droidlock: the serial of qa_phone2 is not known, so DROIDLOCK_SERIALS does not list it\n"
     )
 
 
@@ -926,7 +926,7 @@ def test_a_lost_second_lease_stops_the_command(state_dir):
     needs = [Need((Choice(name, "device", timeouts=FAST),)) for name in ("phone-1", "phone-2")]
     store = Store(state_dir, Machine())
     store.grant(needs, Holder(OWNER, owner_pid=os.getpid()), label="tests")
-    process = banksman(
+    process = droidlock(
         "run", "--holding", "tests", *ME, "--", sys.executable, "-c", SLOW_TO_STOP,
         stdout=subprocess.PIPE, stderr=subprocess.PIPE,
     )
@@ -938,7 +938,7 @@ def test_a_lost_second_lease_stops_the_command(state_dir):
             edit_lease(state_dir, "phone-2", lambda data: data["awake"].update(hard_deadline=0))
         status, _, err = finish(process)
         assert status == 3
-        assert err.startswith("banksman: the lease is lost: the lease on phone-2 is ")
+        assert err.startswith("droidlock: the lease is lost: the lease on phone-2 is ")
         assert err.endswith("; the command was stopped\n")
         assert not runs_now(*command)
         # The run has left both leases. The first one is still held.
@@ -950,11 +950,11 @@ def test_a_lost_second_lease_stops_the_command(state_dir):
 
 def test_serials_of_a_run_without_a_serial_cannot_be_replaced(state_dir, config_path):
     write_config(config_path, "[holder]\nagents = []\n[kinds.port]\ninstances = [\"9101\"]\n")
-    process = banksman(
+    process = droidlock(
         "run", "--where", "kind=port", "--", "true", "{serials}", stderr=subprocess.PIPE
     )
     status, _, err = finish(process)
     assert status == 1
     assert err == (
-        "banksman: no resource of the run has a serial: 9101, so {serials} cannot be replaced\n"
+        "droidlock: no resource of the run has a serial: 9101, so {serials} cannot be replaced\n"
     )

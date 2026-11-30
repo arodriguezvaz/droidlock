@@ -21,13 +21,13 @@ import pytest
 import shapes
 from helpers import NOT_ENDED, SRC, FakeSystem, drain, edit_lease, write_config
 
-from banksman import android, cli, guard, inventory
-from banksman import store as store_module
-from banksman.android import Transport
-from banksman.config import load_config
-from banksman.errors import BanksmanError
-from banksman.guard import ALL, DEVICE, HOST, Call, parse
-from banksman.history import (
+from droidlock import android, cli, guard, inventory
+from droidlock import store as store_module
+from droidlock.android import Transport
+from droidlock.config import load_config
+from droidlock.errors import DroidlockError
+from droidlock.guard import ALL, DEVICE, HOST, Call, parse
+from droidlock.history import (
     COMMAND,
     EVERY_DEVICE,
     GUARD,
@@ -40,10 +40,10 @@ from banksman.history import (
     Event,
     History,
 )
-from banksman.lease import Holder, SerialSeen, Timeouts
-from banksman.printed import ADB_SHIM_PATH, ADB_SHIM_SCRIPT
-from banksman.store import Choice, Need, Store, log_lock, peek
-from banksman.system import MachineError
+from droidlock.lease import Holder, SerialSeen, Timeouts
+from droidlock.printed import ADB_SHIM_PATH, ADB_SHIM_SCRIPT
+from droidlock.store import Choice, Need, Store, log_lock, peek
+from droidlock.system import MachineError
 
 ME = os.getpid()
 # The agent of the caller, a shell under it, and the agent of another holder.
@@ -56,7 +56,7 @@ OTHER = Holder(
 @pytest.fixture(autouse=True)
 def caller_environment(monkeypatch):
     # The environment of the person who runs the tests must not change what the guard decides.
-    for name in ("BANKSMAN_LEASE", "ANDROID_SERIAL", "BANKSMAN_GUARD"):
+    for name in ("DROIDLOCK_LEASE", "ANDROID_SERIAL", "DROIDLOCK_GUARD"):
         monkeypatch.delenv(name, raising=False)
 
 
@@ -221,7 +221,7 @@ def test_a_device_command_on_the_device_of_another_holding_is_refused(store, sys
     assert refusal == (
         "adb shell: refused: another holder leases emulator-5554 (e2e_phone), and the lease is"
         " ready: codex · #123 · verify the tablet layout. Use a device of your own lease;"
-        " banksman status shows who holds what. Run banksman agent-guide and follow it"
+        " droidlock status shows who holds what. Run droidlock agent-guide and follow it"
     )
 
 
@@ -230,9 +230,9 @@ def test_a_device_command_on_the_device_of_the_caller_passes(store, system):
     assert check(system, "-s", "emulator-5554", "shell", "ls") is None
 
 
-def test_the_lease_id_of_banksman_run_passes_without_the_process_list(store, system):
+def test_the_lease_id_of_droidlock_run_passes_without_the_process_list(store, system):
     granted = lease(store, system, "e2e_phone", mine(owner_pid=None), serial="emulator-5554")
-    env = {"BANKSMAN_LEASE": granted.lease_id}
+    env = {"DROIDLOCK_LEASE": granted.lease_id}
     assert check(NoProcessList(), "-s", "emulator-5554", "shell", "ls", env=env) is None
 
 
@@ -240,14 +240,14 @@ def test_every_lease_of_the_holding_of_the_lease_id_passes(store, system):
     needs = [Need((Choice(name, "emulator"),)) for name in ("e2e_phone", "e2e_tablet")]
     phone, _ = store.grant(needs, mine(owner_pid=None))
     store.observe([SerialSeen("e2e_tablet", "emulator", "emulator-5556", system.now)])
-    env = {"BANKSMAN_LEASE": phone.lease.lease_id}
+    env = {"DROIDLOCK_LEASE": phone.lease.lease_id}
     assert check(NoProcessList(), "-s", "emulator-5556", "shell", "ls", env=env) is None
 
 
 def test_a_lease_id_of_another_holding_does_not_pass(store, system):
     mine_now = lease(store, system, "e2e_phone", mine(), serial="emulator-5554")
     lease(store, system, "e2e_tablet", other(), serial="emulator-5556")
-    env = {"BANKSMAN_LEASE": mine_now.lease_id}
+    env = {"DROIDLOCK_LEASE": mine_now.lease_id}
     assert "another holder" in check(system, "-s", "emulator-5556", "shell", env=env)
 
 
@@ -298,7 +298,7 @@ def test_after_the_owner_grace_the_lease_of_the_earlier_agent_process_is_lost(
 
 
 def test_the_lease_of_the_session_from_an_earlier_boot_is_lost(store, system, restarted):
-    # The lease file outlived a restart of the machine, no banksman command has reaped since,
+    # The lease file outlived a restart of the machine, no droidlock command has reaped since,
     # and the session was resumed. Awake time starts again at every boot.
     system.boot = "boot-2"
     system.now = 100.0
@@ -330,7 +330,7 @@ def test_the_session_of_another_agent_is_another_holder(store, system, agent):
 
 
 def test_a_lease_of_the_session_whose_owner_process_runs_is_not_the_callers(store, system):
-    # Such as the lease of banksman run --where: it ends with its own process.
+    # Such as the lease of droidlock run --where: it ends with its own process.
     system.spawn(EARLIER_AGENT)
     lease(store, system, "e2e_phone", earlier(), serial="emulator-5554")
     assert "another holder" in check(system, "-s", "emulator-5554", "shell", env=IN_SESSION)
@@ -420,7 +420,7 @@ def test_an_own_lease_that_is_void_but_not_reaped_yet_is_lost(store, system):
 
 def test_a_void_lease_of_the_lease_id_is_lost_for_an_agent(store, system):
     granted = lease(store, system, "e2e_phone", mine(owner_pid=None), serial="emulator-5554")
-    env = {"BANKSMAN_LEASE": granted.lease_id}
+    env = {"DROIDLOCK_LEASE": granted.lease_id}
     system.advance(Timeouts().hard_cap)
     assert check(system, "-s", "emulator-5554", "shell", env=env) == (
         "adb shell: refused: your lease of emulator-5554 (e2e_phone) is lost: the lease reached"
@@ -432,10 +432,10 @@ def test_a_void_lease_of_the_lease_id_is_lost_for_an_agent(store, system):
 
 
 def test_the_lease_id_reads_the_process_list_only_after_the_grace_of_the_owner(store, system):
-    # The owner process is the run that acquired the lease, as for banksman run --where.
+    # The owner process is the run that acquired the lease, as for droidlock run --where.
     system.spawn(700, parent=SHELL)
     granted = lease(store, system, "e2e_phone", mine(owner_pid=700), serial="emulator-5554")
-    env = {"BANKSMAN_LEASE": granted.lease_id}
+    env = {"DROIDLOCK_LEASE": granted.lease_id}
     system.end(700)
     system.advance(Timeouts().owner_grace - 1)
     assert check(NoProcessList(), "-s", "emulator-5554", "shell", env=env) is None
@@ -468,8 +468,8 @@ def test_a_physical_device_over_wifi_is_found_by_the_serial_number_in_its_serial
     assert check(system, "-s", "adb-R5CR9999XYZ-aYi6h4._adb-tls-connect._tcp", "shell") is None
 
 
-def test_a_lease_of_the_name_over_wifi_from_an_earlier_banksman_keeps_its_device(store, system):
-    # An earlier banksman named the device by its serial over Wi-Fi. Discovery now gives that
+def test_a_lease_of_the_name_over_wifi_from_an_earlier_droidlock_keeps_its_device(store, system):
+    # An earlier droidlock named the device by its serial over Wi-Fi. Discovery now gives that
     # serial to the device under its serial number, and the old lease loses it.
     lease(store, system, WIFI, other(), kind="device")
     lease(store, system, "R5CR1234ABC", mine(), serial=WIFI, kind="device")
@@ -691,7 +691,7 @@ def strict(config_path):
 def test_strict_refuses_a_device_that_no_lease_of_the_caller_has(store, system, strict):
     assert check(system, "-s", "emulator-5556", "shell") == (
         "adb shell: refused: emulator-5556 is not a device of your leases, and the adb guard is"
-        " strict. Get a device through banksman: run banksman agent-guide and follow it"
+        " strict. Get a device through droidlock: run droidlock agent-guide and follow it"
     )
 
 
@@ -730,7 +730,7 @@ def test_warn_lets_a_device_that_no_lease_of_the_caller_has_run_with_a_warning(
     assert (found.action, found.reason, found.serial) == (WARNED, NOT_LEASED, "emulator-5556")
     assert found.text == (
         "warning: adb shell: emulator-5556 is not a device of your leases, and a strict adb guard"
-        " would refuse this call. Get a device through banksman: run banksman agent-guide and"
+        " would refuse this call. Get a device through droidlock: run droidlock agent-guide and"
         " follow it"
     )
 
@@ -792,7 +792,7 @@ def test_reconnect_without_offline_acts_on_one_device(store, system):
     assert check(system, "-s", "emulator-5556", "reconnect") is None
 
 
-# The command: banksman guard adb.
+# The command: droidlock guard adb.
 
 
 @pytest.fixture
@@ -801,7 +801,7 @@ def machine(monkeypatch, system):
 
 
 def guarded(*arguments, fallback=None):
-    """Run banksman guard adb, and return its exit status."""
+    """Run droidlock guard adb, and return its exit status."""
     options = [] if fallback is None else [guard.FALLBACK_OPTION, fallback]
     return guard.main(["adb", *options, "--", *arguments])
 
@@ -819,7 +819,7 @@ def test_a_refused_call_exits_with_3_and_prints_no_adb(machine, store, system, c
     assert guarded("-s", "emulator-5554", "shell") == guard.EXIT_REFUSED
     printed = capsys.readouterr()
     assert printed.out == ""
-    assert printed.err.startswith("banksman: adb shell: refused: another holder")
+    assert printed.err.startswith("droidlock: adb shell: refused: another holder")
 
 
 def test_a_refusal_has_no_terminal_control_sequences(machine, config_path, capsys):
@@ -849,17 +849,17 @@ def test_a_guard_that_fails_lets_the_call_run_and_says_so(
     assert guarded("-s", "emulator-5554", "shell", fallback="/opt/adb") == 0
     printed = capsys.readouterr()
     assert printed.out == "/opt/adb\n"
-    assert printed.err.startswith("banksman: adb guard: this adb call is not checked: ")
+    assert printed.err.startswith("droidlock: adb guard: this adb call is not checked: ")
 
 
 def test_a_warned_call_runs_and_says_so_in_one_line(machine, warn, capsys):
     assert guarded("-s", "emulator-5556", "shell", "ls", fallback="/opt/adb") == 0
     printed = capsys.readouterr()
     assert printed.out == "/opt/adb\n"
-    # The agent learns from its first call that bypasses banksman how to get a device.
+    # The agent learns from its first call that bypasses droidlock how to get a device.
     assert printed.err.splitlines() == [
-        "banksman: warning: adb shell: emulator-5556 is not a device of your leases, and a strict"
-        " adb guard would refuse this call. Get a device through banksman: run banksman"
+        "droidlock: warning: adb shell: emulator-5556 is not a device of your leases, and a strict"
+        " adb guard would refuse this call. Get a device through droidlock: run droidlock"
         " agent-guide and follow it"
     ]
 
@@ -927,7 +927,7 @@ def test_the_trace_has_every_decision_of_the_guard_with_the_command_line(
     }
     # The decision read the process list, so the caller has its agent.
     assert (refused["caller"]["agent"], refused["caller"]["owner_pid"]) == ("claude", AGENT)
-    assert refused["stderr"][0].startswith("banksman: adb shell: refused: another holder")
+    assert refused["stderr"][0].startswith("droidlock: adb shell: refused: another holder")
 
 
 def test_the_trace_has_a_call_that_runs_on_the_device_of_the_caller(
@@ -949,7 +949,7 @@ def test_a_guard_that_fails_records_the_failure_in_the_trace(
     write_config(config_path, "[log]\ntrace = true\n")
 
     def broken(*arguments, **options):
-        raise BanksmanError("the lease files cannot be read")
+        raise DroidlockError("the lease files cannot be read")
 
     monkeypatch.setattr(guard, "check", broken)
     assert guarded("-s", "emulator-5554", "shell", fallback="/opt/adb") == 0
@@ -989,7 +989,7 @@ def test_the_command_line_gives_the_arguments_of_adb_to_the_guard_as_they_are(
 
 
 def test_the_guard_does_not_import_the_rest_of_the_command_line():
-    code = "import json, sys; import banksman.guard; print(json.dumps(sorted(sys.modules)))"
+    code = "import json, sys; import droidlock.guard; print(json.dumps(sorted(sys.modules)))"
     result = subprocess.run(
         [sys.executable, "-c", code],
         env={**os.environ, "PYTHONPATH": SRC},
@@ -1000,11 +1000,11 @@ def test_the_guard_does_not_import_the_rest_of_the_command_line():
     )
     loaded = set(json.loads(result.stdout))
     slow = {
-        "banksman.cli",
-        "banksman.console",
-        "banksman.discovery",
-        "banksman.request",
-        "banksman.hooks",
+        "droidlock.cli",
+        "droidlock.console",
+        "droidlock.discovery",
+        "droidlock.request",
+        "droidlock.hooks",
         "subprocess",
         "tempfile",
     }
@@ -1012,11 +1012,11 @@ def test_the_guard_does_not_import_the_rest_of_the_command_line():
 
 
 def test_the_launcher_starts_the_guard_without_the_command_line(monkeypatch):
-    from banksman import launcher
+    from droidlock import launcher
 
     calls = []
     monkeypatch.setattr(guard, "main", lambda argv: calls.append(argv) or 0)
-    monkeypatch.setattr(sys, "argv", ["banksman", "guard", "adb", "--", "devices"])
+    monkeypatch.setattr(sys, "argv", ["droidlock", "guard", "adb", "--", "devices"])
     assert launcher.main() == 0
     assert calls == [["adb", "--", "devices"]]
 
@@ -1029,7 +1029,7 @@ def note(system, *arguments, env=None):
 
 
 NO_DEVICE = (
-    "no device here is yours. Get one with banksman acquire; do not choose a serial from this"
+    "no device here is yours. Get one with droidlock acquire; do not choose a serial from this"
     " list."
 )
 
@@ -1049,7 +1049,7 @@ def test_adb_devices_of_an_agent_names_the_device_of_its_holding(store, system, 
     lease(store, system, "e2e_tablet", other(), serial="emulator-5556")
     assert note(system, *arguments) == (
         "your holding login-tests has emulator-5554. Use only that device; get another with"
-        " banksman acquire."
+        " droidlock acquire."
     )
 
 
@@ -1069,7 +1069,7 @@ def test_the_note_names_no_other_holder_and_no_free_device(store, system):
 def test_a_device_that_does_not_run_yet_is_named_by_its_resource(store, system):
     lease(store, system, "e2e_phone", mine())
     assert note(system) == (
-        "your holding has e2e_phone. Use only that device; get another with banksman acquire."
+        "your holding has e2e_phone. Use only that device; get another with droidlock acquire."
     )
 
 
@@ -1078,7 +1078,7 @@ def test_the_note_names_every_device_of_the_holding(store, system):
     labelled(store, system, "login-tests", serials)
     assert note(system) == (
         "your holding login-tests has emulator-5554, emulator-5556. Use only these devices; get"
-        " another with banksman acquire."
+        " another with droidlock acquire."
     )
 
 
@@ -1090,7 +1090,7 @@ def test_several_holdings_are_named_with_their_labels(store, system):
     assert note(system) == (
         "your holdings have these devices: login-tests: emulator-5554; search-tests:"
         " emulator-5556; without a label: R5CR1234ABC. Use only the devices of your own holding;"
-        " get another with banksman acquire."
+        " get another with droidlock acquire."
     )
 
 
@@ -1128,9 +1128,9 @@ def test_adb_devices_of_a_person_gets_no_note(store, system):
     assert note(system) is None
 
 
-def test_inside_banksman_run_the_note_reads_nothing(store, system):
+def test_inside_droidlock_run_the_note_reads_nothing(store, system):
     granted = lease(store, system, "e2e_phone", mine(owner_pid=None), serial="emulator-5554")
-    assert note(NoProcessList(), env={"BANKSMAN_LEASE": granted.lease_id}) is None
+    assert note(NoProcessList(), env={"DROIDLOCK_LEASE": granted.lease_id}) is None
 
 
 def test_the_operator_can_turn_the_note_off(system, config_path):
@@ -1146,8 +1146,8 @@ def test_adb_devices_prints_the_note_on_standard_error_before_adb_runs(
     printed = capsys.readouterr()
     assert printed.out == "/opt/adb\n"
     assert printed.err == (
-        "banksman: your holding login-tests has emulator-5554. Use only that device; get another"
-        " with banksman acquire.\n"
+        "droidlock: your holding login-tests has emulator-5554. Use only that device; get another"
+        " with droidlock acquire.\n"
     )
 
 
@@ -1379,12 +1379,12 @@ def test_a_log_that_cannot_be_written_does_not_change_the_decision(
     write_config(config_path, f"[guard]\nstrict = {mode}\n")
     blocker = tmp_path / "not-a-directory"
     blocker.write_text("")
-    monkeypatch.setenv("BANKSMAN_LOG", str(blocker / "log.jsonl"))
+    monkeypatch.setenv("DROIDLOCK_LOG", str(blocker / "log.jsonl"))
     assert guarded("-s", "emulator-5556", "shell", fallback="/opt/adb") == status
     printed = capsys.readouterr()
     assert printed.out == ("/opt/adb\n" if status == 0 else "")
     assert printed.err.splitlines()[-1].startswith(
-        "banksman: adb guard: warning: this adb call is not in the log: "
+        "droidlock: adb guard: warning: this adb call is not in the log: "
     )
 
 
@@ -1396,7 +1396,7 @@ def test_the_guard_waits_only_shortly_for_the_lock(
         start = time.monotonic()
         assert guarded("-s", "emulator-5556", "shell", fallback="/opt/adb") == 0
         assert time.monotonic() - start < 1
-    assert "this adb call is not in the log: another banksman process" in capsys.readouterr().err
+    assert "this adb call is not in the log: another droidlock process" in capsys.readouterr().err
     assert not log_path.exists()
 
 
@@ -1478,12 +1478,12 @@ def test_a_short_idle_timeout_of_another_lease_of_the_holding_counts(
     assert store.holding(port["lease_id"]).keys() == {"e2e_phone", "port-8080"}
 
 
-def test_the_lease_id_of_banksman_run_touches_and_keeps_the_owner(
+def test_the_lease_id_of_droidlock_run_touches_and_keeps_the_owner(
     machine, store, system, state_dir, monkeypatch
 ):
     # A script with the lease id of a holding of another agent process, which is not above it.
     granted = lease(store, system, "e2e_phone", other(), serial="emulator-5554")
-    monkeypatch.setenv("BANKSMAN_LEASE", granted.lease_id)
+    monkeypatch.setenv("DROIDLOCK_LEASE", granted.lease_id)
     system.advance(61)
     assert guarded("-s", "emulator-5554", "shell") == 0
     (phone,) = touched(state_dir, "e2e_phone")
@@ -1579,13 +1579,13 @@ def test_a_touch_leaves_a_lease_that_changed_since_the_guard_read_it(
     assert touched(state_dir, "e2e_phone", "e2e_tablet") == before
 
 
-# The wrapper: banksman admin adb-shim.
+# The wrapper: droidlock admin adb-shim.
 
 # The fake adb records its arguments, the marker of the wrapper, and a variable of the caller.
 FAKE_ADB = """#!/bin/sh
 here=$(dirname "$0")
 printf '%s\\n' "$@" > "$here/arguments"
-echo "${BANKSMAN_GUARD:-unset} ${ANDROID_SERIAL:-unset}" > "$here/environment"
+echo "${DROIDLOCK_GUARD:-unset} ${ANDROID_SERIAL:-unset}" > "$here/environment"
 exit 7
 """
 
@@ -1610,20 +1610,20 @@ def shim(fake_adb, tmp_path, capsys):
     return path
 
 
-def banksman_on_path(tmp_path, script):
-    """Return a PATH whose banksman is this shell script, and the system directories."""
+def droidlock_on_path(tmp_path, script):
+    """Return a PATH whose droidlock is this shell script, and the system directories."""
     directory = tmp_path / "bin"
     directory.mkdir(exist_ok=True)
-    program = directory / "banksman"
+    program = directory / "droidlock"
     program.write_text(script)
     program.chmod(0o755)
     return f"{directory}:/usr/bin:/bin"
 
 
-def real_banksman(tmp_path):
+def real_droidlock(tmp_path):
     source, python = shlex.quote(SRC), shlex.quote(sys.executable)
-    return banksman_on_path(
-        tmp_path, f'#!/bin/sh\nPYTHONPATH={source} exec {python} -m banksman "$@"\n'
+    return droidlock_on_path(
+        tmp_path, f'#!/bin/sh\nPYTHONPATH={source} exec {python} -m droidlock "$@"\n'
     )
 
 
@@ -1638,7 +1638,7 @@ def run_wrapper(shim, *arguments, path, env=None):
 
 
 def test_admin_adb_shim_prints_the_wrapper_with_the_adb_of_the_sdk(shim, fake_adb):
-    template = resources.files("banksman").joinpath(ADB_SHIM_SCRIPT).read_text()
+    template = resources.files("droidlock").joinpath(ADB_SHIM_SCRIPT).read_text()
     assert shim.read_text() == template.replace(ADB_SHIM_PATH, shlex.quote(str(fake_adb)))
 
 
@@ -1658,7 +1658,7 @@ def test_the_wrapper_runs_adb_with_the_arguments_and_the_environment_of_the_call
         "shell",
         "echo 'a  b'",
         "",
-        path=real_banksman(tmp_path),
+        path=real_droidlock(tmp_path),
         env={"ANDROID_SERIAL": "emulator-5554"},
     )
     assert (result.returncode, result.stderr) == (7, "")
@@ -1669,7 +1669,7 @@ def test_the_wrapper_runs_adb_with_the_arguments_and_the_environment_of_the_call
 
 def test_the_wrapper_passes_every_argument_to_the_guard(shim, fake_adb, tmp_path):
     got = shlex.quote(str(tmp_path / "got"))
-    path = banksman_on_path(
+    path = droidlock_on_path(
         tmp_path, f"#!/bin/sh\nprintf '%s\\n' \"$@\" > {got}\necho {shlex.quote(str(fake_adb))}\n"
     )
     result = run_wrapper(shim, "-s", "emulator-5554", "shell", "echo 'a  b'", "", path=path)
@@ -1691,22 +1691,22 @@ def test_the_wrapper_passes_every_argument_to_the_guard(shim, fake_adb, tmp_path
 def test_the_note_of_the_guard_leaves_the_output_of_adb_as_it_is(shim, fake_adb, tmp_path):
     listed = "List of devices attached\nemulator-5554\tdevice\n\n"
     fake_adb.write_text(f"#!/bin/sh\nprintf {shlex.quote(listed)}\n")
-    path = banksman_on_path(
-        tmp_path, f"#!/bin/sh\necho 'banksman: a note' >&2\necho {shlex.quote(str(fake_adb))}\n"
+    path = droidlock_on_path(
+        tmp_path, f"#!/bin/sh\necho 'droidlock: a note' >&2\necho {shlex.quote(str(fake_adb))}\n"
     )
     result = run_wrapper(shim, "devices", path=path)
-    assert (result.returncode, result.stdout, result.stderr) == (0, listed, "banksman: a note\n")
+    assert (result.returncode, result.stdout, result.stderr) == (0, listed, "droidlock: a note\n")
 
 
 def test_a_refusal_ends_the_call_with_3_and_runs_no_adb(shim, fake_adb, tmp_path):
-    path = banksman_on_path(tmp_path, "#!/bin/sh\necho 'banksman: refused' >&2\nexit 3\n")
+    path = droidlock_on_path(tmp_path, "#!/bin/sh\necho 'droidlock: refused' >&2\nexit 3\n")
     result = run_wrapper(shim, "-s", "emulator-5554", "shell", path=path)
-    assert (result.returncode, result.stderr) == (3, "banksman: refused\n")
+    assert (result.returncode, result.stderr) == (3, "droidlock: refused\n")
     assert not (fake_adb.parent / "arguments").exists()
 
 
 def test_ctrl_c_during_the_check_ends_the_call(shim, fake_adb, tmp_path):
-    path = banksman_on_path(tmp_path, "#!/bin/sh\nexit 130\n")
+    path = droidlock_on_path(tmp_path, "#!/bin/sh\nexit 130\n")
     assert run_wrapper(shim, "devices", path=path).returncode == 130
     assert not (fake_adb.parent / "arguments").exists()
 
@@ -1723,13 +1723,13 @@ def test_ctrl_c_during_the_check_ends_the_call(shim, fake_adb, tmp_path):
         "#!/bin/sh\nexit 0\n",
     ],
 )
-def test_a_banksman_that_fails_lets_the_wrapper_run_the_saved_adb(
+def test_a_droidlock_that_fails_lets_the_wrapper_run_the_saved_adb(
     shim, fake_adb, tmp_path, script
 ):
-    result = run_wrapper(shim, "devices", path=banksman_on_path(tmp_path, script))
+    result = run_wrapper(shim, "devices", path=droidlock_on_path(tmp_path, script))
     assert result.returncode == 7
     assert (fake_adb.parent / "arguments").read_text() == "devices\n"
-    assert "banksman: adb guard: this adb call is not checked" in result.stderr
+    assert "droidlock: adb guard: this adb call is not checked" in result.stderr
 
 
 def test_the_wrapper_stops_when_the_adb_of_the_sdk_is_the_wrapper(shim, fake_adb, tmp_path):
@@ -1738,27 +1738,27 @@ def test_the_wrapper_stops_when_the_adb_of_the_sdk_is_the_wrapper(shim, fake_adb
     loop.parent.mkdir(parents=True)
     loop.write_text(shim.read_text())
     loop.chmod(0o755)
-    path = banksman_on_path(tmp_path, f"#!/bin/sh\necho {shlex.quote(str(loop))}\n")
+    path = droidlock_on_path(tmp_path, f"#!/bin/sh\necho {shlex.quote(str(loop))}\n")
     result = run_wrapper(shim, "devices", path=path)
     assert result.returncode == 1
     assert "the adb of the Android SDK runs this wrapper again" in result.stderr
     assert not (fake_adb.parent / "arguments").exists()
 
 
-def test_without_banksman_the_wrapper_runs_adb_and_says_that_the_call_is_not_checked(
+def test_without_droidlock_the_wrapper_runs_adb_and_says_that_the_call_is_not_checked(
     shim, fake_adb
 ):
     result = run_wrapper(shim, "devices", path="/usr/bin:/bin")
     assert result.returncode == 7
     assert (fake_adb.parent / "arguments").read_text() == "devices\n"
-    assert "banksman is not on the PATH, so this adb call is not checked" in result.stderr
+    assert "droidlock is not on the PATH, so this adb call is not checked" in result.stderr
 
 
-def test_the_wrapper_uses_no_banksman_from_a_relative_directory(shim, fake_adb, tmp_path):
+def test_the_wrapper_uses_no_droidlock_from_a_relative_directory(shim, fake_adb, tmp_path):
     relative = tmp_path / "project" / "bin"
     relative.mkdir(parents=True)
-    (relative / "banksman").write_text("#!/bin/sh\nexit 3\n")
-    (relative / "banksman").chmod(0o755)
+    (relative / "droidlock").write_text("#!/bin/sh\nexit 3\n")
+    (relative / "droidlock").chmod(0o755)
     result = subprocess.run(
         [str(shim), "devices"],
         env={**os.environ, "PATH": "bin:/usr/bin:/bin"},
@@ -1773,7 +1773,7 @@ def test_the_wrapper_uses_no_banksman_from_a_relative_directory(shim, fake_adb, 
 def test_the_fast_path_adds_little_time_to_an_adb_call(shim, fake_adb, tmp_path):
     # Without leases, the guard reads no process list and runs no adb devices. The bound is
     # wide, so that a slow machine does not fail the test; the measurement is printed.
-    env = {**os.environ, "PATH": real_banksman(tmp_path)}
+    env = {**os.environ, "PATH": real_droidlock(tmp_path)}
 
     def median(command):
         times = []
@@ -1790,14 +1790,14 @@ def test_the_fast_path_adds_little_time_to_an_adb_call(shim, fake_adb, tmp_path)
     assert with_guard - alone < 0.5
 
 
-# The device tasks of a Gradle build: `banksman guard gradle`, which the part of the guard for
+# The device tasks of a Gradle build: `droidlock guard gradle`, which the part of the guard for
 # Gradle runs before such a build runs its first task.
 
 TASKS = [":app:installDebug", ":app:connectedDebugAndroidTest"]
 SAID = "gradle :app:installDebug :app:connectedDebugAndroidTest"
 NO_SERIAL = (
     ". The build names no device, so the Android Gradle plugin acts on every device that adb"
-    " lists: run the build under banksman run, or set ANDROID_SERIAL to the serial of your device"
+    " lists: run the build under droidlock run, or set ANDROID_SERIAL to the serial of your device"
 )
 
 
@@ -1821,7 +1821,7 @@ def test_a_build_on_the_device_of_another_holding_in_android_serial_is_refused(s
     assert gradle_check(system, env={"ANDROID_SERIAL": "emulator-5554"}) == (
         f"{SAID}: refused: another holder leases emulator-5554 (e2e_phone), and the lease is"
         " ready: codex · #123 · verify the tablet layout. Use a device of your own lease;"
-        " banksman status shows who holds what. Run banksman agent-guide and follow it"
+        " droidlock status shows who holds what. Run droidlock agent-guide and follow it"
     )
 
 
@@ -1832,9 +1832,9 @@ def test_a_build_on_the_device_of_the_caller_passes_and_uses_its_holding(store, 
     assert [each.lease_id for each in decision.used] == [granted.lease_id]
 
 
-def test_the_lease_id_of_banksman_run_passes_a_build_without_the_process_list(store, system):
+def test_the_lease_id_of_droidlock_run_passes_a_build_without_the_process_list(store, system):
     granted = lease(store, system, "e2e_phone", mine(owner_pid=None), serial="emulator-5554")
-    env = {"BANKSMAN_LEASE": granted.lease_id, "ANDROID_SERIAL": "emulator-5554"}
+    env = {"DROIDLOCK_LEASE": granted.lease_id, "ANDROID_SERIAL": "emulator-5554"}
     assert gradle_check(NoProcessList(), env=env) is None
 
 
@@ -1850,7 +1850,7 @@ def test_without_android_serial_the_build_acts_on_every_device_that_adb_lists(st
     lease(store, system, "e2e_phone", other(), serial="emulator-5554")
     refusal = gradle_check(system, adb=listing(PHONE, EMULATOR))
     assert refusal.startswith(f"{SAID}: refused: another holder leases emulator-5554 (e2e_phone)")
-    assert refusal.endswith(f"Run banksman agent-guide and follow it{NO_SERIAL}")
+    assert refusal.endswith(f"Run droidlock agent-guide and follow it{NO_SERIAL}")
 
 
 def test_without_android_serial_a_build_passes_when_only_own_devices_are_listed(store, system):
@@ -1874,14 +1874,14 @@ def test_strict_refuses_a_free_device_of_a_build_and_says_what_to_do(store, syst
     lease(store, system, "e2e_phone", mine(), serial="emulator-5554")
     assert gradle_check(system, adb=listing(EMULATOR, PHONE)) == (
         f"{SAID}: refused: R5CR1234ABC is not a device of your leases, and the adb guard is"
-        f" strict. Get a device through banksman: run banksman agent-guide and follow it{NO_SERIAL}"
+        f" strict. Get a device through droidlock: run droidlock agent-guide and follow it{NO_SERIAL}"
     )
 
 
 def test_strict_refuses_a_serial_that_no_lease_of_the_caller_has(store, system, strict):
     assert gradle_check(system, env={"ANDROID_SERIAL": "emulator-5556"}) == (
         f"{SAID}: refused: emulator-5556 is not a device of your leases, and the adb guard is"
-        " strict. Get a device through banksman: run banksman agent-guide and follow it"
+        " strict. Get a device through droidlock: run droidlock agent-guide and follow it"
     )
 
 
@@ -1991,7 +1991,7 @@ def test_a_guard_that_fails_lets_the_build_run_and_says_so(machine, config_path,
     write_config(config_path, "[guard]\nstrict = 7\n")
     assert guard.main(["gradle", "--", ":app:installDebug"]) == 0
     assert capsys.readouterr().err.startswith(
-        "banksman: adb guard: the device tasks of this build are not checked: "
+        "droidlock: adb guard: the device tasks of this build are not checked: "
     )
 
 

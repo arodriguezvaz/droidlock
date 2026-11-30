@@ -10,8 +10,8 @@ from pathlib import Path
 import pytest
 from helpers import NOT_ENDED, drain, edit_lease
 
-from banksman import OUTPUT_SCHEMA
-from banksman.history import (
+from droidlock import OUTPUT_SCHEMA
+from droidlock.history import (
     ACQUIRE,
     FORCE_RELEASE,
     GUARD,
@@ -28,9 +28,9 @@ from banksman.history import (
     LogError,
     Process,
 )
-from banksman.lease import IDLE, QUARANTINED, REBOOTED, Holder
-from banksman.lease import RELEASE as RELEASED_BY_HOLDER
-from banksman.store import Choice, Need, Store, default_log_path
+from droidlock.lease import IDLE, QUARANTINED, REBOOTED, Holder
+from droidlock.lease import RELEASE as RELEASED_BY_HOLDER
+from droidlock.store import Choice, Need, Store, default_log_path
 
 OWNER = "/work/tree-a"
 # An agent app with the agent process 101, and a script 201 with its work group 300.
@@ -343,7 +343,7 @@ def test_a_release_records_whether_it_ends_the_instance(tmp_path):
     history = History(tmp_path / "log.jsonl")
     ended = Event(1_790_000_000.0, RELEASE, "qa_phone", drained=False, end=True)
     history.append(ended)
-    # A line of a banksman that did not know the field.
+    # A line of a droidlock that did not know the field.
     line = {**Event(1_790_000_001.0, RELEASE, "qa_phone", drained=False).to_json()}
     del line["end"]
     with history.path.open("a") as file:
@@ -353,7 +353,7 @@ def test_a_release_records_whether_it_ends_the_instance(tmp_path):
     assert ([event.end for event in events], skipped) == ([True, None], 1)
 
 
-def test_the_lines_of_an_earlier_banksman_are_read(tmp_path):
+def test_the_lines_of_an_earlier_droidlock_are_read(tmp_path):
     # An upgrade must not hide the history that the earlier version wrote.
     history = History(tmp_path / "log.jsonl")
     with history.path.open("a") as file:
@@ -391,8 +391,8 @@ def test_a_symbolic_link_as_the_log_is_refused(tmp_path):
 
 
 def test_the_log_is_kept_outside_the_state_directory(monkeypatch, tmp_path):
-    monkeypatch.delenv("BANKSMAN_LOG")
+    monkeypatch.delenv("DROIDLOCK_LOG")
     assert default_log_path() == tmp_path / "state-log.jsonl"
-    monkeypatch.delenv("BANKSMAN_STATE_DIR")
+    monkeypatch.delenv("DROIDLOCK_STATE_DIR")
     home = pwd.getpwuid(os.geteuid()).pw_dir
-    assert default_log_path() == Path(home) / ".local" / "state" / "banksman" / "log.jsonl"
+    assert default_log_path() == Path(home) / ".local" / "state" / "droidlock" / "log.jsonl"

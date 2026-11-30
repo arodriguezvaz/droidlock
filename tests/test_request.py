@@ -2,12 +2,12 @@ import sys
 
 import pytest
 
-from banksman.config import ANDROID_DEVICE, ANDROID_EMULATOR, Config, Kind
-from banksman.discovery import discover, parse
-from banksman.errors import BanksmanError
-from banksman.identity import StartedBy
-from banksman.inventory import Decisions, Inventory
-from banksman.request import Candidate, Clause, Part, matches, parse_clause, search
+from droidlock.config import ANDROID_DEVICE, ANDROID_EMULATOR, Config, Kind
+from droidlock.discovery import discover, parse
+from droidlock.errors import DroidlockError
+from droidlock.identity import StartedBy
+from droidlock.inventory import Decisions, Inventory
+from droidlock.request import Candidate, Clause, Part, matches, parse_clause, search
 
 EMULATORS = [
     {"name": "qa_tablet", "facts": {"form": "tablet", "api": 33, "running": False}},
@@ -198,12 +198,12 @@ def test_counted_and_listed_kinds_need_no_inventory_and_no_discovery():
 
 
 def test_a_request_for_a_kind_that_is_not_declared_is_an_error():
-    with pytest.raises(BanksmanError, match="declares no kind phone; the kinds are: build"):
+    with pytest.raises(DroidlockError, match="declares no kind phone; the kinds are: build"):
         found("kind=phone")
 
 
 def test_an_unknown_attribute_is_an_error_not_an_empty_match():
-    with pytest.raises(BanksmanError, match="unknown attribute colour"):
+    with pytest.raises(DroidlockError, match="unknown attribute colour"):
         found("colour=red")
     # The facts of the presets are known also when no instance has them now.
     assert found("display_name=Pixel 7 API 35") == []
@@ -214,7 +214,7 @@ def test_an_unknown_attribute_is_an_error_not_an_empty_match():
 
 def test_an_attribute_of_a_kind_that_the_request_leaves_out_is_unknown():
     discovery = FakeDiscovery({"emulator": [{"name": "qa_phone_a", "facts": {"colour": "red"}}]})
-    with pytest.raises(BanksmanError, match="unknown attribute colour"):
+    with pytest.raises(DroidlockError, match="unknown attribute colour"):
         found("kind=build", "colour=red", discovery=discovery)
 
 
@@ -300,7 +300,7 @@ def test_each_part_is_checked_against_the_facts_of_its_own_kinds():
         Part((parse_clause("kind=emulator"),)),
         Part((parse_clause("kind=build"), parse_clause("colour=red"))),
     ]
-    with pytest.raises(BanksmanError, match="unknown attribute colour"):
+    with pytest.raises(DroidlockError, match="unknown attribute colour"):
         search(CONFIG, INVENTORY, parts, discover=discovery)
 
 

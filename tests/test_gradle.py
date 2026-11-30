@@ -1,8 +1,8 @@
 """The Gradle init script, and the build-slot part that holds a slot while each build runs.
 
-The tests that run a real Gradle need BANKSMAN_TEST_GRADLE, the path of a `gradle` program
+The tests that run a real Gradle need DROIDLOCK_TEST_GRADLE, the path of a `gradle` program
 whose distribution is on this machine. With Gradle 7.4 or later, they test the build slots; with
-an older Gradle, they test that a build runs as it does without banksman. Gradle 9 needs Java 17
+an older Gradle, they test that a build runs as it does without droidlock. Gradle 9 needs Java 17
 or later, and Gradle 6.1 needs Java 13 or earlier, so test each Gradle in its own run, with the
 JAVA_HOME that it needs. The tests run Gradle offline, with a Gradle user home of their own,
 and stop the daemons that they started.
@@ -19,17 +19,17 @@ from importlib import resources
 import pytest
 from helpers import SRC, write_config
 
-from banksman import cli, guard, printed
-from banksman.cli import main
-from banksman.lease import Holder, SerialSeen
-from banksman.store import Store
-from banksman.system import Machine
+from droidlock import cli, guard, printed
+from droidlock.cli import main
+from droidlock.lease import Holder, SerialSeen
+from droidlock.store import Store
+from droidlock.system import Machine
 
 INIT_SCRIPT, BUILD_SLOT_SCRIPT = (
-    resources.files("banksman").joinpath(name).read_text(encoding="utf-8")
+    resources.files("droidlock").joinpath(name).read_text(encoding="utf-8")
     for name in (printed.GRADLE_INIT_SCRIPT, printed.GRADLE_BUILD_SLOT_SCRIPT)
 )
-GRADLE = os.environ.get("BANKSMAN_TEST_GRADLE")
+GRADLE = os.environ.get("DROIDLOCK_TEST_GRADLE")
 # The first version that applies the build-slot part, and the first with --configuration-cache.
 BUILD_SLOTS = (7, 4)
 CONFIGURATION_CACHE = (6, 6)
@@ -39,7 +39,7 @@ CONFIG = (
 # The task records the lease files that exist while it runs.
 BUILD = """
 tasks.register('work') {
-    def state = System.getenv('BANKSMAN_STATE_DIR')
+    def state = System.getenv('DROIDLOCK_STATE_DIR')
     def seen = file('seen.txt')
     doLast { seen.text = (new File(state).list() ?: []).findAll { it.endsWith('.json') }.sort().join(',') }
 }
@@ -83,7 +83,7 @@ def test_the_build_slot_part_calls_only_commands_that_exist():
 @pytest.fixture(scope="session")
 def gradle_version(tmp_path_factory):
     if not GRADLE:
-        pytest.skip("set BANKSMAN_TEST_GRADLE to a gradle program to run a real build")
+        pytest.skip("set DROIDLOCK_TEST_GRADLE to a gradle program to run a real build")
     home = tmp_path_factory.mktemp("gradle-version-home")
     output = subprocess.run(
         [GRADLE, "--version"],
@@ -107,22 +107,22 @@ def installation(tmp_path, config_path, gradle_version):
     (project / "build.gradle").write_text(BUILD)
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    program = bin_dir / "banksman"
-    program.write_text(f'#!/bin/sh\nPYTHONPATH="{SRC}" exec "{sys.executable}" -m banksman "$@"\n')
+    program = bin_dir / "droidlock"
+    program.write_text(f'#!/bin/sh\nPYTHONPATH="{SRC}" exec "{sys.executable}" -m droidlock "$@"\n')
     program.chmod(0o755)
     # The files go where the setup saves them, so that Gradle finds them as it does on a machine.
     home = tmp_path / "gradle-home"
     (home / "init.d").mkdir(parents=True)
-    (home / "init.d" / "banksman-build-slot.gradle").write_text(INIT_SCRIPT)
-    (home / "banksman").mkdir()
-    (home / "banksman" / "build-slot.gradle").write_text(BUILD_SLOT_SCRIPT)
+    (home / "init.d" / "droidlock-build-slot.gradle").write_text(INIT_SCRIPT)
+    (home / "droidlock").mkdir()
+    (home / "droidlock" / "build-slot.gradle").write_text(BUILD_SLOT_SCRIPT)
     env = {**os.environ, "GRADLE_USER_HOME": str(home), "PATH": f"{bin_dir}:{os.environ['PATH']}"}
     cache = ["--configuration-cache"] if gradle_version >= CONFIGURATION_CACHE else []
 
     def command(*arguments, path=True):
         return (
             [GRADLE, "--offline", *cache, *arguments],
-            dict(env) if path else {**env, "PATH": path_without_banksman()},
+            dict(env) if path else {**env, "PATH": path_without_droidlock()},
         )
 
     def build(*arguments, path=True):
@@ -154,13 +154,13 @@ def old_gradle(gradle_version, request):
     return request.getfixturevalue("installation")
 
 
-def path_without_banksman():
-    """Return the PATH of the test without the directories that have a banksman, so that a build
-    without banksman on the PATH runs as on a machine without it, also here."""
+def path_without_droidlock():
+    """Return the PATH of the test without the directories that have a droidlock, so that a build
+    without droidlock on the PATH runs as on a machine without it, also here."""
     return ":".join(
         directory
         for directory in os.environ["PATH"].split(":")
-        if not os.path.exists(os.path.join(directory, "banksman"))
+        if not os.path.exists(os.path.join(directory, "droidlock"))
     )
 
 
@@ -206,36 +206,36 @@ def test_a_build_waits_for_a_slot_and_says_so(gradle):
 def test_a_build_that_gets_no_slot_fails_as_a_limit_of_the_machine(gradle):
     Store(cli.default_state_dir(), Machine()).acquire("build-0", "build", Holder("/w/b"))
     # The operator sets the wait for every build in the Gradle user home.
-    (gradle.home / "gradle.properties").write_text("banksman.buildSlotWait=1s\n")
+    (gradle.home / "gradle.properties").write_text("droidlock.buildSlotWait=1s\n")
     result = gradle("work")
     assert result.returncode != 0
     assert "no build slot became free in 1s. This is a limit of the machine" in result.stderr
     assert not (gradle.project / "seen.txt").exists()
 
 
-def test_a_build_fails_when_banksman_cannot_give_a_slot(gradle, config_path):
+def test_a_build_fails_when_droidlock_cannot_give_a_slot(gradle, config_path):
     write_config(config_path, "[holder]\nagents = []\n")
     result = gradle("work")
     assert result.returncode != 0
     assert "cannot get a build slot: the configuration declares no kind build" in result.stderr
 
 
-def test_a_build_without_banksman_on_the_path_runs_as_before(gradle):
+def test_a_build_without_droidlock_on_the_path_runs_as_before(gradle):
     result = gradle("work", path=False)
     assert result.returncode == 0, result.stdout + result.stderr
     assert (gradle.project / "seen.txt").read_text() == ""
 
 
 def test_a_build_fails_when_the_build_slot_part_is_missing(gradle):
-    (gradle.home / "banksman" / "build-slot.gradle").unlink()
+    (gradle.home / "droidlock" / "build-slot.gradle").unlink()
     result = gradle("work")
     assert result.returncode != 0
     assert "does not exist, so this build cannot hold a build slot" in result.stderr
-    assert "banksman admin gradle-init --build-slot" in result.stderr
+    assert "droidlock admin gradle-init --build-slot" in result.stderr
     assert not (gradle.project / "seen.txt").exists()
 
 
-def test_a_build_on_gradle_older_than_7_4_runs_as_without_banksman(old_gradle, capsys):
+def test_a_build_on_gradle_older_than_7_4_runs_as_without_droidlock(old_gradle, capsys):
     # The info build comes first: a build that reuses a configuration cache entry does not run
     # the init script.
     result = old_gradle("work", "--info")
@@ -251,7 +251,7 @@ def test_a_build_on_gradle_older_than_7_4_runs_as_without_banksman(old_gradle, c
 # The adb guard for Gradle: the init script, and the part that checks the device tasks of a build.
 
 GUARD_INIT_SCRIPT, GUARD_SCRIPT = (
-    resources.files("banksman").joinpath(name).read_text(encoding="utf-8")
+    resources.files("droidlock").joinpath(name).read_text(encoding="utf-8")
     for name in (printed.GRADLE_GUARD_INIT_SCRIPT, printed.GRADLE_GUARD_SCRIPT)
 )
 # A task of the Android Gradle plugin, by the name of its class, in the buildSrc of the project:
@@ -327,10 +327,10 @@ tasks.register('work') {
 TAKE_DEVICE = f"""
 import sys
 sys.path.insert(0, {SRC!r})
-from banksman import cli
-from banksman.lease import Holder, SerialSeen
-from banksman.store import Store
-from banksman.system import Machine
+from droidlock import cli
+from droidlock.lease import Holder, SerialSeen
+from droidlock.store import Store
+from droidlock.system import Machine
 store = Store(cli.default_state_dir(), Machine())
 store.acquire("e2e_phone", "emulator", Holder("/w/b", issue="#123", agent="codex"))
 store.observe([SerialSeen("e2e_phone", "emulator", "emulator-5554", Machine().clock())])
@@ -384,18 +384,18 @@ def guarded(tmp_path, config_path, gradle_version, request):
     (project / "gradle.properties").write_text(f"python={sys.executable}\n")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    program = bin_dir / "banksman"
-    program.write_text(f'#!/bin/sh\nPYTHONPATH="{SRC}" exec "{sys.executable}" -m banksman "$@"\n')
+    program = bin_dir / "droidlock"
+    program.write_text(f'#!/bin/sh\nPYTHONPATH="{SRC}" exec "{sys.executable}" -m droidlock "$@"\n')
     program.chmod(0o755)
     home = tmp_path / "gradle-home"
     (home / "init.d").mkdir(parents=True)
-    (home / "init.d" / "banksman-gradle-guard.gradle").write_text(GUARD_INIT_SCRIPT)
-    (home / "banksman").mkdir()
-    (home / "banksman" / "gradle-guard.gradle").write_text(GUARD_SCRIPT)
+    (home / "init.d" / "droidlock-gradle-guard.gradle").write_text(GUARD_INIT_SCRIPT)
+    (home / "droidlock").mkdir()
+    (home / "droidlock" / "gradle-guard.gradle").write_text(GUARD_SCRIPT)
     env = {**os.environ, "GRADLE_USER_HOME": str(home), "PATH": f"{bin_dir}:{os.environ['PATH']}"}
 
     def build(*arguments, path=True, **variables):
-        environment = dict(env) if path else {**env, "PATH": path_without_banksman()}
+        environment = dict(env) if path else {**env, "PATH": path_without_droidlock()}
         return subprocess.run(
             [GRADLE, "--offline", "--configuration-cache", *arguments],
             cwd=project,
@@ -428,7 +428,7 @@ def test_a_build_on_the_device_of_another_holder_fails_before_its_device_task_ru
     result = guarded("installDebug", ANDROID_SERIAL="emulator-5554")
     assert result.returncode != 0, result.stdout + result.stderr
     assert (
-        "banksman: gradle :installDebug: refused: another holder leases emulator-5554 (e2e_phone),"
+        "droidlock: gradle :installDebug: refused: another holder leases emulator-5554 (e2e_phone),"
         " and the lease is ready: " in result.stderr
     )
     assert not (guarded.project / "installed.txt").exists()
@@ -458,16 +458,16 @@ def test_the_check_runs_also_when_gradle_reuses_the_configuration_cache(guarded)
     assert (guarded.project / "installed.txt").read_text() == "installDebug"
 
 
-def test_a_build_under_banksman_run_passes_on_its_own_device(guarded):
+def test_a_build_under_droidlock_run_passes_on_its_own_device(guarded):
     store = Store(cli.default_state_dir(), Machine())
     granted = store.acquire("e2e_phone", "emulator", Holder("/w/a"))
     store.observe([SerialSeen("e2e_phone", "emulator", "emulator-5554", Machine().clock())])
     result = guarded(
-        "installDebug", ANDROID_SERIAL="emulator-5554", BANKSMAN_LEASE=granted.lease_id
+        "installDebug", ANDROID_SERIAL="emulator-5554", DROIDLOCK_LEASE=granted.lease_id
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert (guarded.project / "installed.txt").read_text() == "installDebug"
-    assert "banksman" not in result.stdout + result.stderr
+    assert "droidlock" not in result.stdout + result.stderr
 
 
 def test_a_build_that_names_no_device_is_checked_on_every_device_that_adb_lists(
@@ -494,17 +494,17 @@ def test_a_build_without_a_device_task_asks_nothing(guarded, config_path):
     for arguments in (["work"], ["--dry-run", "installDebug"]):
         result = guarded(*arguments)
         assert result.returncode == 0, result.stdout + result.stderr
-        assert "banksman" not in result.stdout + result.stderr
+        assert "droidlock" not in result.stdout + result.stderr
     assert (guarded.project / "seen.txt").read_text() == "worked"
     assert not (guarded.project / "installed.txt").exists()
 
 
-def test_a_build_without_banksman_on_the_path_runs_and_says_that_it_is_not_checked(guarded):
+def test_a_build_without_droidlock_on_the_path_runs_and_says_that_it_is_not_checked(guarded):
     other_holder_leases("emulator-5554")
     result = guarded("installDebug", path=False, ANDROID_SERIAL="emulator-5554")
     assert result.returncode == 0, result.stdout + result.stderr
     assert (
-        "banksman: banksman is not on the PATH, so the device tasks of this build are not"
+        "droidlock: droidlock is not on the PATH, so the device tasks of this build are not"
         " checked: :installDebug" in result.stdout
     )
     assert (guarded.project / "installed.txt").read_text() == "installDebug"
@@ -515,16 +515,16 @@ def test_the_serial_option_of_the_connected_tests_is_checked_before_android_seri
     granted = store.acquire("e2e_phone", "emulator", Holder("/w/a"))
     store.observe([SerialSeen("e2e_phone", "emulator", "emulator-5554", Machine().clock())])
     other_holder_leases("emulator-5556", resource="e2e_tablet")
-    own = {"ANDROID_SERIAL": "emulator-5554", "BANKSMAN_LEASE": granted.lease_id}
+    own = {"ANDROID_SERIAL": "emulator-5554", "DROIDLOCK_LEASE": granted.lease_id}
     result = guarded("connectedDebugAndroidTest", "--serial", "emulator-5556", **own)
     assert result.returncode != 0, result.stdout + result.stderr
     assert (
-        "banksman: gradle :connectedDebugAndroidTest: refused: another holder leases"
+        "droidlock: gradle :connectedDebugAndroidTest: refused: another holder leases"
         " emulator-5556" in result.stderr
     )
     assert not (guarded.project / "tested.txt").exists()
     result = guarded(
-        "connectedDebugAndroidTest", "--serial=emulator-5554", BANKSMAN_LEASE=granted.lease_id
+        "connectedDebugAndroidTest", "--serial=emulator-5554", DROIDLOCK_LEASE=granted.lease_id
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert (guarded.project / "tested.txt").read_text() == "emulator-5554"
@@ -546,21 +546,21 @@ def test_a_device_task_is_checked_again_right_before_it_runs(guarded):
     assert "Configuration cache entry reused" in result.stdout
 
 
-def test_a_banksman_that_cannot_start_leaves_the_build_unchecked_and_says_so(guarded):
+def test_a_droidlock_that_cannot_start_leaves_the_build_unchecked_and_says_so(guarded):
     # For example after an upgrade of Python removed the interpreter of its launcher.
     guarded.program.write_text("#!/nonexistent/python3\n")
     other_holder_leases("emulator-5554")
     result = guarded("installDebug", ANDROID_SERIAL="emulator-5554")
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "banksman: the device tasks of this build are not checked: cannot run" in result.stdout
+    assert "droidlock: the device tasks of this build are not checked: cannot run" in result.stdout
     assert (guarded.project / "installed.txt").read_text() == "installDebug"
 
 
 def test_a_build_runs_when_the_part_of_the_guard_is_missing_and_says_so(guarded):
-    (guarded.home / "banksman" / "gradle-guard.gradle").unlink()
+    (guarded.home / "droidlock" / "gradle-guard.gradle").unlink()
     other_holder_leases("emulator-5554")
     result = guarded("installDebug", ANDROID_SERIAL="emulator-5554")
     assert result.returncode == 0, result.stdout + result.stderr
     assert "does not exist, so the device tasks of this build are not checked" in result.stdout
-    assert "banksman admin gradle-guard --part" in result.stdout
+    assert "droidlock admin gradle-guard --part" in result.stdout
     assert (guarded.project / "installed.txt").read_text() == "installDebug"

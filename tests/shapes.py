@@ -1,4 +1,4 @@
-"""The recorded shape of every JSON document that banksman prints, and of a line of the log.
+"""The recorded shape of every JSON document that droidlock prints, and of a line of the log.
 
 Readers ignore the fields that they do not know, so a new field only needs a line here. A field
 that is removed or renamed, or that gets another type, breaks the readers: raise OUTPUT_SCHEMA

@@ -1,4 +1,4 @@
-"""The start of emulators, the emulators that banksman knows, and unmanaged instances, against a
+"""The start of emulators, the emulators that droidlock knows, and unmanaged instances, against a
 fake emulator command and a fake adb."""
 
 import contextlib
@@ -24,15 +24,15 @@ from helpers import (
     write_config,
 )
 
-from banksman import android, cli, emulator
-from banksman.cli import main
-from banksman.config import Android, Kind
-from banksman.errors import BanksmanError
-from banksman.identity import StartedBy
-from banksman.inventory import Decisions, Inventory, save_inventory
-from banksman.lease import Holder
-from banksman.store import NotHeld, Store, default_state_dir
-from banksman.system import Machine
+from droidlock import android, cli, emulator
+from droidlock.cli import main
+from droidlock.config import Android, Kind
+from droidlock.errors import DroidlockError
+from droidlock.identity import StartedBy
+from droidlock.inventory import Decisions, Inventory, save_inventory
+from droidlock.lease import Holder
+from droidlock.store import NotHeld, Store, default_state_dir
+from droidlock.system import Machine
 
 AVDS = ("qa_phone", "qa_tablet", "qa_watch")
 
@@ -120,7 +120,7 @@ def states(capsys):
         (("/sdk/emulator/emulator", "@qa_phone", "-no-window"), "qa_phone"),
         (("/usr/bin/javac", "@qa_phone"), None),
         # A shell gets its script as one argument, so the emulator command in it is not its own.
-        (("/bin/zsh", "-c", "banksman acquire --start && emulator -avd qa_phone"), None),
+        (("/bin/zsh", "-c", "droidlock acquire --start && emulator -avd qa_phone"), None),
         (("/sdk/emulator/emulator", "-list-avds"), None),
         (("/sdk/emulator/emulator", "-avd"), None),
         ((), None),
@@ -146,7 +146,7 @@ def test_a_shell_whose_script_starts_an_emulator_is_not_an_emulator():
         shell.wait()
 
 
-# The record of the emulators that banksman knows.
+# The record of the emulators that droidlock knows.
 
 
 def test_the_record_keeps_only_emulators_that_still_run_on_this_boot(system):
@@ -181,7 +181,7 @@ def test_a_record_of_schema_1_is_read_without_free_times(system):
 
 
 @pytest.mark.parametrize("schema", [[], {}, True, 3])
-def test_a_record_with_a_schema_that_banksman_does_not_read_is_not_valid(system, schema):
+def test_a_record_with_a_schema_that_droidlock_does_not_read_is_not_valid(system, schema):
     path = emulator.default_emulator_dir() / "emulator-emulators.json"
     path.parent.mkdir(mode=0o700, parents=True)
     path.write_text(json.dumps({"schema": schema, "emulators": []}))
@@ -190,7 +190,7 @@ def test_a_record_with_a_schema_that_banksman_does_not_read_is_not_valid(system,
         emulator.load(kind(), system)
 
 
-def started_by_banksman(system, *names):
+def started_by_droidlock(system, *names):
     for pid, name in enumerate(names, 300):
         system.spawn(pid)
         with emulator.changing(kind(), system) as record:
@@ -203,7 +203,7 @@ def free_since(system):
 
 def test_the_free_time_of_an_avd_counts_from_when_its_last_lease_ended(system):
     free = kind(free_timeout=30 * 60)
-    started_by_banksman(system, "qa_phone", "qa_tablet")
+    started_by_droidlock(system, "qa_phone", "qa_tablet")
     start = system.clock()
     assert emulator.unused(free, {"qa_tablet"}, start, system) == []
     assert free_since(system) == {"qa_phone": start, "qa_tablet": None}
@@ -219,12 +219,12 @@ def test_the_free_time_of_an_avd_counts_from_when_its_last_lease_ended(system):
 
 
 def test_without_a_free_timeout_the_record_does_not_change(system):
-    started_by_banksman(system, "qa_phone")
+    started_by_droidlock(system, "qa_phone")
     assert emulator.unused(kind(), set(), system.clock(), system) == []
     assert free_since(system) == {"qa_phone": None}
 
 
-def test_the_free_timeout_never_ends_an_emulator_that_banksman_did_not_start(system):
+def test_the_free_timeout_never_ends_an_emulator_that_droidlock_did_not_start(system):
     system.spawn(300)
     system.arguments[300] = ("/sdk/emulator/emulator", "-avd", "qa_phone")
     emulator.adopt(kind(), "qa_phone", system)
@@ -234,7 +234,7 @@ def test_the_free_timeout_never_ends_an_emulator_that_banksman_did_not_start(sys
 
 
 def test_a_release_records_when_the_lease_of_the_avd_ended(system):
-    started_by_banksman(system, "qa_phone")
+    started_by_droidlock(system, "qa_phone")
     system.arguments[300] = ("/sdk/emulator/emulator", "-avd", "qa_phone")
     system.advance(60)
     emulator.adopt(kind(), "qa_phone", system)
@@ -275,7 +275,7 @@ def test_two_starts_never_claim_the_same_serial(state_dir, system):
     serials = ["emulator-5554", "emulator-5556"]
     assert store.claim_serial("qa_phone", first.lease_id, serials).serial == "emulator-5554"
     assert store.claim_serial("qa_tablet", second.lease_id, serials).serial == "emulator-5556"
-    with pytest.raises(BanksmanError, match="recorded by another lease"):
+    with pytest.raises(DroidlockError, match="recorded by another lease"):
         store.claim_serial("qa_tablet", second.lease_id, serials[:1])
 
 
@@ -290,7 +290,7 @@ def test_a_lease_that_is_void_claims_no_serial(state_dir, system):
 # The start.
 
 
-def test_start_boots_the_avd_on_a_console_port_that_banksman_chose(
+def test_start_boots_the_avd_on_a_console_port_that_droidlock_chose(
     capsys, config_path, sdk, ports, monkeypatch
 ):
     configure(config_path, sdk, 'start_args = ["-no-window", "-no-snapshot-save"]\n')
@@ -305,14 +305,14 @@ def test_start_boots_the_avd_on_a_console_port_that_banksman_chose(
         "true",
     )
     assert sdk.emulator_calls() == ["-avd qa_phone -port 5556 -no-window -no-snapshot-save"]
-    # The emulator finds the SDK and the AVDs of banksman, and no variable of the caller.
+    # The emulator finds the SDK and the AVDs of droidlock, and no variable of the caller.
     assert sdk.emulator_environments() == [
         {
             "ANDROID_HOME": str(sdk.sdk),
             "ANDROID_SDK_ROOT": str(sdk.sdk),
             "ANDROID_AVD_HOME": str(sdk.avd_home),
             "ANDROID_SERIAL": None,
-            "BANKSMAN_LEASE": None,
+            "DROIDLOCK_LEASE": None,
         }
     ]
     lease = leases()["qa_phone"]
@@ -328,7 +328,7 @@ def test_start_boots_the_avd_on_a_console_port_that_banksman_chose(
     assert os.getsid(record.pid) == record.pid
 
 
-def test_without_start_banksman_starts_nothing(capsys, config_path, sdk):
+def test_without_start_droidlock_starts_nothing(capsys, config_path, sdk):
     configure(config_path, sdk)
     status, values, err = acquire(capsys, "--where", "avd=qa_phone")
     assert (status, values["STATE"], "SERIAL" in values) == (0, "ready", False), err
@@ -343,7 +343,7 @@ def test_two_starts_at_the_same_time_get_different_serials(config_path, sdk):
     # machine, so the test does not depend on which ports they get.
     processes = [
         subprocess.Popen(
-            [sys.executable, "-m", "banksman", "acquire", "--where", f"avd={avd}", "--start"],
+            [sys.executable, "-m", "droidlock", "acquire", "--where", f"avd={avd}", "--start"],
             env={**os.environ, "PYTHONPATH": SRC},
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -430,7 +430,7 @@ ME = ["--owner-pid", str(os.getpid())]
 
 def acquire_in_child(*arguments):
     return subprocess.Popen(
-        [sys.executable, "-m", "banksman", "acquire", *arguments],
+        [sys.executable, "-m", "droidlock", "acquire", *arguments],
         env={**os.environ, "PYTHONPATH": SRC},
         start_new_session=True,
         stdout=subprocess.DEVNULL,
@@ -486,14 +486,14 @@ def test_after_a_stop_of_a_start_the_same_label_starts_again_at_once(capsys, con
     assert known()["qa_phone"].pid != stopped
 
 
-# A start that continues after its acquire: acquire --no-wait, and banksman wait.
+# A start that continues after its acquire: acquire --no-wait, and droidlock wait.
 
 NO_WAIT = ["--holding", "ui", "--where", "avd=qa_phone", "--start", "--no-wait", *ME]
 
 
 def no_wait_in_child(*arguments):
     return subprocess.run(
-        [sys.executable, "-m", "banksman", "acquire", *arguments],
+        [sys.executable, "-m", "droidlock", "acquire", *arguments],
         env={**os.environ, "PYTHONPATH": SRC},
         capture_output=True,
         text=True,
@@ -517,7 +517,7 @@ def starters():
 
 def starter(starters, err):
     """Return the process that continues the start, which the note of acquire names."""
-    found = re.search(r"banksman process (\d+) starts or resets", err)
+    found = re.search(r"droidlock process (\d+) starts or resets", err)
     assert found is not None, err
     pid = int(found[1])
     starters.append(pid)
@@ -547,7 +547,7 @@ def test_acquire_with_no_wait_returns_while_its_start_goes_on_in_a_process_of_it
         False,
         True,
     )
-    assert "banksman wait --holding ui --wait 5m waits until it is ready" in done.stderr
+    assert "droidlock wait --holding ui --wait 5m waits until it is ready" in done.stderr
     pid = starter(starters, done.stderr)
     assert leases()["qa_phone"].reaper_pid == pid
     # The acquire has ended, and the lease names the process that continues the start. That
@@ -576,7 +576,7 @@ def test_a_start_that_continues_outlives_a_stop_of_the_command_that_ran_acquire(
     sdk.emulator_behaves(boot=3)
     out = tmp_path / "grant"
     acquire_line = " ".join(
-        [sys.executable, "-m", "banksman", "acquire", *NO_WAIT, ">", str(out), "2>&1"]
+        [sys.executable, "-m", "droidlock", "acquire", *NO_WAIT, ">", str(out), "2>&1"]
     )
     # The command of an agent's tool, which goes on after acquire, until the tool stops it.
     command = subprocess.Popen(
@@ -598,7 +598,7 @@ def test_a_start_that_continues_outlives_a_stop_of_the_command_that_ran_acquire(
     assert values_of(out.read_text())["STARTED"] == "true"
     assert runs(pid)
     status = subprocess.run(
-        [sys.executable, "-m", "banksman", "wait", "--holding", "ui", "--wait", "60s", *ME],
+        [sys.executable, "-m", "droidlock", "wait", "--holding", "ui", "--wait", "60s", *ME],
         env={**os.environ, "PYTHONPATH": SRC},
         capture_output=True,
         text=True,
@@ -674,7 +674,7 @@ def test_a_release_stops_a_start_that_continues(capsys, config_path, sdk, starte
     wait_for(lambda: "qa_phone" in known())
     emulator_pid = known()["qa_phone"].pid
     assert main(["release", "--holding", "ui", *ME]) == 0
-    assert f"it is free when banksman process {pid} has ended" in capsys.readouterr().out
+    assert f"it is free when droidlock process {pid} has ended" in capsys.readouterr().out
     # The start sees that its lease is no longer booting, and ends the emulator that it started.
     wait_for(lambda: not runs(pid))
     assert not runs(emulator_pid)
@@ -707,10 +707,10 @@ def test_no_wait_refuses_a_request_that_joins_a_holding_with_other_leases(
     assert sdk.emulator_calls() == []
 
 
-# Instances that banksman did not start.
+# Instances that droidlock did not start.
 
 
-def test_an_emulator_that_banksman_did_not_start_is_unmanaged_and_in_use(
+def test_an_emulator_that_droidlock_did_not_start_is_unmanaged_and_in_use(
     capsys, config_path, sdk
 ):
     configure(config_path, sdk)
@@ -721,7 +721,7 @@ def test_an_emulator_that_banksman_did_not_start_is_unmanaged_and_in_use(
     assert rows["qa_tablet"]["STATE"] == "free"
     status, _, err = acquire(capsys, "--where", "avd=qa_phone", "--start")
     assert status == 4
-    assert "qa_phone runs, but banksman did not start it" in err
+    assert "qa_phone runs, but droidlock did not start it" in err
     assert "every matching resource is in use: qa_phone" in err
     assert sdk.emulator_calls() == []
 
@@ -740,25 +740,25 @@ def test_an_emulator_that_adb_does_not_list_yet_runs(capsys, config_path, sdk):
     assert states(capsys)["qa_phone"] == "unmanaged"
     status, _, err = acquire(capsys, "--where", "avd=qa_phone", "--start")
     assert status == 4, err
-    # Only the emulator of the person ran: banksman did not start a second one.
+    # Only the emulator of the person ran: droidlock did not start a second one.
     assert len(sdk.emulator_calls()) == 1
 
 
 def test_the_start_refuses_an_avd_that_runs_already(sdk):
     sdk.start_emulator("qa_phone", 5600, listed=False, boot=None)
     wait_for(lambda: "qa_phone" in emulator.by_avd(Machine().commands()))
-    with pytest.raises(BanksmanError, match="an emulator of qa_phone runs already"):
+    with pytest.raises(DroidlockError, match="an emulator of qa_phone runs already"):
         emulator.start(
             kind(), _android(sdk), "qa_phone", deadline=time.monotonic() + 60, claim=_no_claim
         )
 
 
-def test_with_grant_an_unmanaged_emulator_comes_after_the_ones_that_banksman_knows(
+def test_with_grant_an_unmanaged_emulator_comes_after_the_ones_that_droidlock_knows(
     capsys, config_path, sdk
 ):
     configure(config_path, sdk, 'unmanaged = "grant"\n')
     sdk.running({"emulator-5554": "qa_phone"})
-    # A holder started this one under a lease that has ended, so banksman knows it.
+    # A holder started this one under a lease that has ended, so droidlock knows it.
     sdk.start_emulator("qa_tablet", 5556)
     wait_for(lambda: listed(sdk, "emulator-5556"))
     emulator.adopt(kind(), "qa_tablet")
@@ -834,7 +834,7 @@ def test_a_release_records_the_emulator_that_the_holder_started(capsys, config_p
     assert len(sdk.emulator_calls()) == 1
 
 
-def test_a_release_keeps_the_emulator_that_banksman_started(capsys, config_path, sdk):
+def test_a_release_keeps_the_emulator_that_droidlock_started(capsys, config_path, sdk):
     configure(config_path, sdk)
     status, values, err = acquire(capsys, "--where", "avd=qa_phone", "--start")
     assert status == 0, err
@@ -874,7 +874,7 @@ def test_each_part_says_whether_this_request_started_its_emulator(capsys, config
     assert (values["PHONE_STARTED"], values["TABLET_STARTED"]) == ("true", "false")
     assert len(sdk.emulator_calls()) == 2
 @pytest.mark.parametrize("on_void", [False, True])
-def test_release_with_end_ends_the_emulator_that_banksman_started(
+def test_release_with_end_ends_the_emulator_that_droidlock_started(
     capsys, config_path, sdk, on_void
 ):
     keys = f"on_void = {json.dumps([sys.executable, '-c', 'pass'])}\n" if on_void else ""
@@ -884,7 +884,7 @@ def test_release_with_end_ends_the_emulator_that_banksman_started(
     pid = known()["qa_phone"].pid
     assert main(["release", "--lease", values["LEASE"], "--end"]) == 0
     assert capsys.readouterr().out == (
-        "Released qa_phone: banksman ended its instance, and it is free.\n"
+        "Released qa_phone: droidlock ended its instance, and it is free.\n"
     )
     assert not runs(pid)
     assert (leases(), known()) == ({}, {})
@@ -901,7 +901,7 @@ def test_release_with_end_ends_the_emulator_that_banksman_started(
     assert len(sdk.emulator_calls()) == 2
 
 
-def test_release_with_end_leaves_the_emulator_that_banksman_did_not_start(
+def test_release_with_end_leaves_the_emulator_that_droidlock_did_not_start(
     capsys, config_path, sdk
 ):
     configure(config_path, sdk)
@@ -911,7 +911,7 @@ def test_release_with_end_leaves_the_emulator_that_banksman_did_not_start(
     wait_for(lambda: listed(sdk, "emulator-5556"))
     assert main(["release", "--lease", values["LEASE"], "--end"]) == 0
     assert capsys.readouterr().out == (
-        "Released qa_phone: it is free. banksman did not start its emulator, so it leaves it"
+        "Released qa_phone: it is free. droidlock did not start its emulator, so it leaves it"
         " running.\n"
     )
     assert runs(holder.pid)
@@ -942,7 +942,7 @@ def test_release_with_end_ends_the_emulator_after_the_scripts(capsys, config_pat
         assert main(["release", "--lease", values["LEASE"], "--end"]) == 0
         assert capsys.readouterr().out == (
             f"Released qa_phone: it is free when its scripts have ended: pid {script.pid}, and"
-            " banksman has ended its instance.\n"
+            " droidlock has ended its instance.\n"
         )
         # The script can still use the emulator.
         assert main(["reap"]) == 0
@@ -954,14 +954,14 @@ def test_release_with_end_ends_the_emulator_after_the_scripts(capsys, config_pat
     capsys.readouterr()
     assert main(["reap"]) == 0
     assert capsys.readouterr().out == (
-        "qa_phone: released, because the holder released the lease, and asked banksman to end"
+        "qa_phone: released, because the holder released the lease, and asked droidlock to end"
         " its instance\n"
     )
     assert not runs(pid)
     assert (leases(), known()) == ({}, {})
 
 
-def test_release_with_end_during_a_reset_leaves_an_emulator_that_banksman_did_not_start(
+def test_release_with_end_during_a_reset_leaves_an_emulator_that_droidlock_did_not_start(
     capsys, config_path, sdk, state_dir, tmp_path
 ):
     hooked = tmp_path / "on_void"
@@ -976,8 +976,8 @@ def test_release_with_end_during_a_reset_leaves_an_emulator_that_banksman_did_no
     assert lease.state == "booting"
     assert main(["release", "--lease", lease.lease_id, "--end"]) == 0
     assert capsys.readouterr().out == (
-        f"Released qa_phone: it is free when banksman process {process.pid} has ended its reset,"
-        " and banksman has ended its instance, if it started it.\n"
+        f"Released qa_phone: it is free when droidlock process {process.pid} has ended its reset,"
+        " and droidlock has ended its instance, if it started it.\n"
     )
     assert process.wait(timeout=60) == 1
     assert main(["reap"]) == 0
@@ -1018,7 +1018,7 @@ def test_release_with_end_never_ends_the_emulator_of_another_holder(capsys, conf
     assert leases()["qa_phone"].lease_id == second["LEASE"]
 
 
-def test_release_of_a_holding_with_end_ends_each_emulator_that_banksman_started(
+def test_release_of_a_holding_with_end_ends_each_emulator_that_droidlock_started(
     capsys, config_path, sdk
 ):
     configure(config_path, sdk)
@@ -1030,8 +1030,8 @@ def test_release_of_a_holding_with_end_ends_each_emulator_that_banksman_started(
     assert len(pids) == 2
     assert main(["release", "--holding", "ui", *ME, "--end"]) == 0
     assert sorted(capsys.readouterr().out.splitlines()) == [
-        "Released qa_phone: banksman ended its instance, and it is free.",
-        "Released qa_tablet: banksman ended its instance, and it is free.",
+        "Released qa_phone: droidlock ended its instance, and it is free.",
+        "Released qa_tablet: droidlock ended its instance, and it is free.",
     ]
     assert not any(runs(pid) for pid in pids)
     assert (leases(), known()) == ({}, {})
@@ -1059,7 +1059,7 @@ def test_run_with_where_and_start_leaves_the_emulator_running(capsys, config_pat
 # The take-back.
 
 
-def test_a_void_lease_ends_the_emulator_that_banksman_started(
+def test_a_void_lease_ends_the_emulator_that_droidlock_started(
     capsys, config_path, sdk, state_dir
 ):
     configure(config_path, sdk)
@@ -1073,7 +1073,7 @@ def test_a_void_lease_ends_the_emulator_that_banksman_started(
     assert known() == {}
 
 
-def test_a_void_lease_ends_an_emulator_that_banksman_started_for_an_earlier_lease(
+def test_a_void_lease_ends_an_emulator_that_droidlock_started_for_an_earlier_lease(
     capsys, config_path, sdk, state_dir
 ):
     configure(config_path, sdk)
@@ -1120,7 +1120,7 @@ def test_an_emulator_that_does_not_end_quarantines_the_avd(
 
 def test_a_hook_of_the_kind_runs_after_the_end(capsys, config_path, sdk, state_dir, tmp_path):
     out = tmp_path / "hook"
-    code = "import os, sys; open(sys.argv[1], 'w').write(os.environ.get('BANKSMAN_SERIAL', '-'))"
+    code = "import os, sys; open(sys.argv[1], 'w').write(os.environ.get('DROIDLOCK_SERIAL', '-'))"
     hook = json.dumps([sys.executable, "-c", code, str(out)])
     configure(config_path, sdk, f"on_void = {hook}\n")
     status, _, err = acquire(capsys, "--where", "avd=qa_phone", "--start")
@@ -1144,7 +1144,7 @@ def free_for(state_dir, avd, seconds):
     path.write_text(json.dumps(data))
 
 
-def test_a_free_emulator_that_banksman_started_ends_after_the_free_timeout(
+def test_a_free_emulator_that_droidlock_started_ends_after_the_free_timeout(
     capsys, config_path, sdk, state_dir
 ):
     configure(config_path, sdk, 'free_timeout = "30m"\n')
@@ -1169,7 +1169,7 @@ def test_a_free_emulator_that_banksman_started_ends_after_the_free_timeout(
         "reap",
         "qa_phone",
         "free_timeout",
-        "banksman",
+        "droidlock",
     )
     # The next request starts the AVD again.
     status, _, err = acquire(capsys, "--where", "avd=qa_phone", "--start")
@@ -1225,7 +1225,7 @@ def test_a_request_waits_while_the_reaper_ends_a_free_emulator(
         during.append((lease.state, lease.owner, lease.serial, lease.void_reason))
         # Another process asks for the AVD meanwhile, and does not get it.
         result = subprocess.run(
-            [sys.executable, "-m", "banksman", "acquire", "--where", "avd=qa_phone"],
+            [sys.executable, "-m", "droidlock", "acquire", "--where", "avd=qa_phone"],
             env={**os.environ, "PYTHONPATH": SRC},
             capture_output=True,
             text=True,
@@ -1237,7 +1237,7 @@ def test_a_request_waits_while_the_reaper_ends_a_free_emulator(
     monkeypatch.setattr(emulator, "stop", stopping)
     assert main(["reap"]) == 0
     (lease, (code, err)) = during
-    assert lease == ("draining", "banksman", values["SERIAL"], "free_timeout")
+    assert lease == ("draining", "droidlock", values["SERIAL"], "free_timeout")
     assert code == 4 and "in use" in err, err
     assert leases() == {}
 
@@ -1321,7 +1321,7 @@ UNUSED_LINE = (
 
 
 def reaps(capsys):
-    """Run banksman reap, and return what it printed."""
+    """Run droidlock reap, and return what it printed."""
     capsys.readouterr()
     assert main(["reap"]) == 0
     return capsys.readouterr().out
@@ -1332,7 +1332,7 @@ def last_log(capsys):
     return json.loads(capsys.readouterr().out)["events"][-1]
 
 
-def test_an_emulator_that_banksman_started_ends_after_the_unused_timeout(
+def test_an_emulator_that_droidlock_started_ends_after_the_unused_timeout(
     capsys, config_path, sdk
 ):
     configure(config_path, sdk, 'unused_timeout = "3h"\n')
@@ -1352,7 +1352,7 @@ def test_an_emulator_that_banksman_started_ends_after_the_unused_timeout(
         "reap",
         "qa_phone",
         "unused",
-        "banksman",
+        "droidlock",
     )
     # The next request starts the AVD again.
     status, _, err = acquire(capsys, "--where", "avd=qa_phone", "--start")
@@ -1360,13 +1360,13 @@ def test_an_emulator_that_banksman_started_ends_after_the_unused_timeout(
     assert len(sdk.emulator_calls()) == 2
 
 
-def test_only_banksman_reap_ends_an_emulator_without_input(capsys, config_path, sdk):
+def test_only_droidlock_reap_ends_an_emulator_without_input(capsys, config_path, sdk):
     configure(config_path, sdk, 'unused_timeout = "3h"\n')
     status, values, err = acquire(capsys, "--where", "avd=qa_phone", "--start")
     assert status == 0, err
     assert main(["release", "--lease", values["LEASE"]]) == 0
     sdk.last_input(values["SERIAL"], 24 * 60 * 60)
-    # Every command reaps first, but only banksman reap asks the emulators for their input.
+    # Every command reaps first, but only droidlock reap asks the emulators for their input.
     assert states(capsys)["qa_phone"] == "free"
     status, again, err = acquire(capsys, "--where", "avd=qa_tablet")
     assert status == 0, err
@@ -1479,7 +1479,7 @@ def test_an_emulator_that_gets_a_lease_after_the_look_does_not_end(
         assert [each.resource for _, each in found] == ["qa_phone"]
         # Another process gets the AVD after the look, and before the reaper takes the lock.
         result = subprocess.run(
-            [sys.executable, "-m", "banksman", "acquire", "--where", "avd=qa_phone"],
+            [sys.executable, "-m", "droidlock", "acquire", "--where", "avd=qa_phone"],
             env={**os.environ, "PYTHONPATH": SRC},
             capture_output=True,
             text=True,
@@ -1578,9 +1578,9 @@ def test_an_unmanaged_instance_never_counts_as_the_worktrees_own(capsys, config_
     )
 
 
-# Emulators that an agent started outside banksman.
+# Emulators that an agent started outside droidlock.
 
-# Runs banksman as a command that has left the process tree of its agent, so that only the pid
+# Runs droidlock as a command that has left the process tree of its agent, so that only the pid
 # variable names the agent: the init process adopts it when the process between them has ended.
 AS_AGENT = """
 import os, subprocess, sys, time
@@ -1593,7 +1593,7 @@ while os.getppid() == parent:
     if time.monotonic() > deadline:
         sys.exit("the process between them did not end")
     time.sleep(0.01)
-status = subprocess.run([sys.executable, "-m", "banksman", *sys.argv[1:]]).returncode
+status = subprocess.run([sys.executable, "-m", "droidlock", *sys.argv[1:]]).returncode
 print(f"EXIT={status}", flush=True)
 """
 
@@ -1612,7 +1612,7 @@ def agent(tmp_path):
 
 
 def as_agent(agent, *arguments):
-    """Run banksman for the agent process, and return its exit status, the KEY=value lines that
+    """Run droidlock for the agent process, and return its exit status, the KEY=value lines that
     it printed, and its standard error."""
     result = subprocess.run(
         [sys.executable, "-c", AS_AGENT, *arguments],
@@ -1639,7 +1639,7 @@ def test_the_agent_that_started_an_unmanaged_emulator_gets_it(capsys, config_pat
     # Any other caller waits for it, as for the emulator of a person.
     status, _, err = acquire(capsys, "--where", "avd=qa_phone", "--start")
     assert status == 4
-    assert "qa_phone runs, but banksman did not start it" in err
+    assert "qa_phone runs, but droidlock did not start it" in err
     status, values, err = as_agent(agent, "acquire", "--where", "avd=qa_phone", "--start")
     assert status == 0, err
     assert (values["SERIAL"], values["STATE"], values["STARTED"]) == (
@@ -1651,7 +1651,7 @@ def test_the_agent_that_started_an_unmanaged_emulator_gets_it(capsys, config_pat
     assert values["PREVIOUS"] == "other"
     assert leases()["qa_phone"].owner_pid == agent.pid
     assert len(sdk.emulator_calls()) == 1
-    # At the end of the lease, banksman records it as an emulator that ran under a lease, so
+    # At the end of the lease, droidlock records it as an emulator that ran under a lease, so
     # every request can get it, and the reaper never ends it.
     assert main(["release", "--lease", values["LEASE"]]) == 0
     record = known()["qa_phone"]
@@ -1694,7 +1694,7 @@ def test_status_shows_the_agent_that_started_an_unmanaged_emulator(
         "unmanaged",
         f"started by claude (pid {agent.pid}), which has ended",
     )
-    # Nobody gets it now, and banksman does not end an emulator that it did not start.
+    # Nobody gets it now, and droidlock does not end an emulator that it did not start.
     status, _, err = acquire(capsys, "--where", "avd=qa_phone")
     assert status == 4, err
     assert main(["reap"]) == 0
@@ -1712,7 +1712,7 @@ def test_an_agent_without_the_pid_variable_leaves_its_emulator_unmanaged(
     assert status == 4, err
 
 
-def test_discovery_reads_the_environment_only_of_an_emulator_that_banksman_does_not_know(
+def test_discovery_reads_the_environment_only_of_an_emulator_that_droidlock_does_not_know(
     monkeypatch, system
 ):
     avds = ("qa_phone", "qa_tablet", "qa_watch")
@@ -1731,7 +1731,7 @@ def test_discovery_reads_the_environment_only_of_an_emulator_that_banksman_does_
     with emulator.changing(kind(), system) as record:
         record["qa_tablet"] = emulator.Known("qa_tablet", 700, "2000", system.boot, False, 0.0)
     _, unmanaged = emulator.discover(kind(), Android(), agents=("claude",), system=system)
-    # With two emulators of qa_watch, banksman cannot tell which one adb gives.
+    # With two emulators of qa_watch, droidlock cannot tell which one adb gives.
     assert unmanaged == {"qa_phone": StartedBy("claude", 300), "qa_watch": None}
     assert system.environments_read == [600]
     system.environments_read.clear()

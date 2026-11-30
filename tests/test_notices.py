@@ -10,17 +10,17 @@ import sys
 import pytest
 from helpers import FakeSystem, drain, edit_lease, hook, write_config
 
-from banksman import cli
-from banksman.cli import main
-from banksman.history import QUARANTINE, History
-from banksman.lease import Holder, User
-from banksman.store import Store
-from banksman.system import Machine
+from droidlock import cli
+from droidlock.cli import main
+from droidlock.history import QUARANTINE, History
+from droidlock.lease import Holder, User
+from droidlock.store import Store
+from droidlock.system import Machine
 
 OWNER = "/work/tree-a"
 OTHER = "/work/tree-b"
 OWN_LINE = (
-    "banksman: your lease on phone-1 is quarantined, because its scripts still ran at the drain"
+    "droidlock: your lease on phone-1 is quarantined, because its scripts still ran at the drain"
     " deadline. Only the operator can release it.\n"
 )
 
@@ -67,9 +67,9 @@ def test_a_person_sees_every_fact_and_the_command_for_the_operator(
     quarantine(state_dir)
     assert main(["status"]) == 0
     assert capsys.readouterr().err == (
-        "banksman: quarantined phone-1: its scripts still run after the drain timeout:"
-        f" pid {os.getpid()}. Stopping is off for kind device, so banksman sent them no signal."
-        " When they have ended, run: banksman admin release --force --resource phone-1\n"
+        "droidlock: quarantined phone-1: its scripts still run after the drain timeout:"
+        f" pid {os.getpid()}. Stopping is off for kind device, so droidlock sent them no signal."
+        " When they have ended, run: droidlock admin release --force --resource phone-1\n"
     )
 
 
@@ -93,7 +93,7 @@ def test_an_agent_sees_one_line_without_a_command_about_its_own_lease(capsys, st
     assert main(["status"]) == 0
     err = capsys.readouterr().err
     assert err == OWN_LINE
-    assert "banksman admin" not in err
+    assert "droidlock admin" not in err
 
 
 def test_an_agent_at_a_terminal_is_not_a_person(capsys, state_dir, agent, monkeypatch):
@@ -106,7 +106,7 @@ def test_an_agent_at_a_terminal_is_not_a_person(capsys, state_dir, agent, monkey
 def test_a_build_without_a_terminal_and_without_an_agent_is_not_a_person(
     capsys, state_dir, no_agent
 ):
-    # A Gradle daemon can be older than the agent that uses it now, so banksman finds no agent.
+    # A Gradle daemon can be older than the agent that uses it now, so droidlock finds no agent.
     quarantine(state_dir)
     assert main(["status"]) == 0
     assert capsys.readouterr().err == ""
@@ -134,7 +134,7 @@ def _me() -> User:
 
 
 def test_a_lease_whose_owner_process_is_above_the_caller_is_its_own(capsys, state_dir, no_agent):
-    # For example the build slot of a Gradle daemon, or the lease of banksman run --where.
+    # For example the build slot of a Gradle daemon, or the lease of droidlock run --where.
     quarantine(state_dir, owner_pid=os.getpid(), owner=OWNER)
     assert main(["status"]) == 0
     assert capsys.readouterr().err == OWN_LINE
@@ -153,7 +153,7 @@ def test_a_failed_take_back_is_told_only_to_a_person_and_the_log_keeps_why(
         edit_lease(state_dir, resource, lambda data: data["awake"].update(hard_deadline=0))
     assert main(["status"]) == 0
     assert capsys.readouterr().err == (
-        "banksman: your lease on emu-2 is quarantined, because banksman could not take back its"
+        "droidlock: your lease on emu-2 is quarantined, because droidlock could not take back its"
         " instance. Only the operator can release it.\n"
     )
     problems = {event.resource: event.problem for event in quarantined_events(log_path)}
@@ -200,4 +200,4 @@ def test_the_leases_of_a_caller_are_those_of_its_branch_and_of_its_agent_process
 def test_the_commands_for_agents_name_no_command_of_the_operator(capsys, command):
     main(command)
     captured = capsys.readouterr()
-    assert "banksman admin" not in captured.out + captured.err
+    assert "droidlock admin" not in captured.out + captured.err

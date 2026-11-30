@@ -3,8 +3,8 @@ from pathlib import Path
 
 import pytest
 
-from banksman import android
-from banksman.android import (
+from droidlock import android
+from droidlock.android import (
     AndroidError,
     Transport,
     parse_accounts,
@@ -12,7 +12,7 @@ from banksman.android import (
     parse_properties,
     parse_transports,
 )
-from banksman.config import Android
+from droidlock.config import Android
 
 # No test runs adb. A fake answers each adb command that the presets run.
 
@@ -174,7 +174,7 @@ def test_a_device_over_the_network_without_a_serial_number_is_not_offered():
     document = android.devices(Android(sdk=SDK), run=adb)
     assert document["instances"] == []
     assert document["notes"] == [
-        f"{serial} is a connection over the network without a serial number that banksman can"
+        f"{serial} is a connection over the network without a serial number that droidlock can"
         " read, so it is not offered"
         for serial in (WIFI, "192.0.2.7:37123")
     ]

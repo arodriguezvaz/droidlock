@@ -6,9 +6,9 @@ import json
 import pytest
 from helpers import hook, write_config
 
-from banksman import android
-from banksman.cli import main
-from banksman.inventory import (
+from droidlock import android
+from droidlock.cli import main
+from droidlock.inventory import (
     TAG_RULE,
     Decisions,
     Inventory,
@@ -116,7 +116,7 @@ def test_untag_of_a_tag_that_is_not_there_writes_nothing(capsys, inventory_path,
     save_inventory(Inventory(tags={"lab": ("R5CR*",), "s24plus": ("R5CR1234ABC",)}))
     before = inventory_path.read_text()
     # The whole command fails, also the removal that would work.
-    assert tag(capsys, "untag", "s24plus", argument, status=1).err == f"banksman: {error}\n"
+    assert tag(capsys, "untag", "s24plus", argument, status=1).err == f"droidlock: {error}\n"
     assert inventory_path.read_text() == before
 
 
@@ -174,7 +174,7 @@ def test_discover_names_the_devices_without_a_tag(capsys, config_path, monkeypat
     assert (
         "R5CR5678DEF, R5CR9999XYZ (kind device) have no tag. Give each device a tag with the name"
         " that people use for it, so that an agent can ask for it with --where tag=<tag>:"
-        " banksman admin tag <tag>=R5CR5678DEF"
+        " droidlock admin tag <tag>=R5CR5678DEF"
     ) in summary(out)
     tag(capsys, "tag", "s24=R5CR5678DEF")
     assert main(["admin", "discover", "--yes"]) == 0

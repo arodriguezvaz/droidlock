@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from banksman.inventory import (
+from droidlock.inventory import (
     Decisions,
     Inventory,
     InventoryError,
@@ -66,20 +66,20 @@ def test_tags_name_resources_by_patterns(inventory_path):
 
 
 def test_the_directory_is_created_private(tmp_path, monkeypatch):
-    path = tmp_path / "config" / "banksman" / "inventory.toml"
+    path = tmp_path / "config" / "droidlock" / "inventory.toml"
     save_inventory(Inventory(), path)
     assert stat.S_IMODE(path.parent.stat().st_mode) == 0o700
     assert load_inventory(path) == Inventory()
 
 
 def test_the_path_is_next_to_a_configuration_for_tests_and_otherwise_in_the_home(monkeypatch):
-    monkeypatch.delenv("BANKSMAN_INVENTORY", raising=False)
-    monkeypatch.setenv("BANKSMAN_CONFIG", "/tmp/test/config.toml")
+    monkeypatch.delenv("DROIDLOCK_INVENTORY", raising=False)
+    monkeypatch.setenv("DROIDLOCK_CONFIG", "/tmp/test/config.toml")
     assert default_inventory_path() == Path("/tmp/test/inventory.toml")
-    monkeypatch.delenv("BANKSMAN_CONFIG")
+    monkeypatch.delenv("DROIDLOCK_CONFIG")
     monkeypatch.setenv("HOME", "/somewhere/else")
     home = pwd.getpwuid(os.geteuid()).pw_dir
-    assert default_inventory_path() == Path(home) / ".config" / "banksman" / "inventory.toml"
+    assert default_inventory_path() == Path(home) / ".config" / "droidlock" / "inventory.toml"
 
 
 @pytest.mark.parametrize(

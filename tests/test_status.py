@@ -10,9 +10,9 @@ from datetime import datetime
 import pytest
 from helpers import drain, edit_lease, hook, table_rows, write_config
 
-from banksman import OUTPUT_SCHEMA, cli, console
-from banksman.cli import main
-from banksman.history import (
+from droidlock import OUTPUT_SCHEMA, cli, console
+from droidlock.cli import main
+from droidlock.history import (
     ACQUIRE,
     GUARD,
     NOT_LEASED,
@@ -23,10 +23,10 @@ from banksman.history import (
     History,
     Process,
 )
-from banksman.inventory import Decisions, Inventory, save_inventory
-from banksman.lease import Holder
-from banksman.store import Store
-from banksman.system import Machine
+from droidlock.inventory import Decisions, Inventory, save_inventory
+from droidlock.lease import Holder
+from droidlock.store import Store
+from droidlock.system import Machine
 
 PRINT_ARGUMENT = "import sys; print(sys.argv[1])"
 READ = "import sys; print(open(sys.argv[1]).read())"
@@ -282,7 +282,7 @@ def test_watch_shows_an_error_and_tries_again(capsys, config_path, monkeypatch):
     monkeypatch.setattr(cli, "_pause", pause)
     assert main(["watch"]) == 0
     out = capsys.readouterr().out
-    assert "banksman: " in out and "unknown key" in out
+    assert "droidlock: " in out and "unknown key" in out
     assert "build-0" in out
     assert pauses == [cli.WATCH_SECONDS, cli.WATCH_SECONDS]
 
@@ -357,11 +357,11 @@ def test_a_log_that_cannot_be_written_does_not_fail_the_command(
     configure(config_path)
     blocker = tmp_path / "not-a-directory"
     blocker.write_text("")
-    monkeypatch.setenv("BANKSMAN_LOG", str(blocker / "log.jsonl"))
+    monkeypatch.setenv("DROIDLOCK_LOG", str(blocker / "log.jsonl"))
     assert main(["acquire", "--where", "kind=build"]) == 0
     captured = capsys.readouterr()
     assert "LEASE=" in captured.out
-    assert captured.err.startswith("banksman: warning: an event is not in the log:")
+    assert captured.err.startswith("droidlock: warning: an event is not in the log:")
 
 
 def warned(at, command, serial="emulator-5556"):
@@ -426,7 +426,7 @@ def test_log_lists_the_calls_that_the_adb_guard_refused_or_warned_about(capsys, 
     assert [row["HOLDER"] for row in rows[2:]] == ["claude · tree-a", "codex · tree-c"]
 
 
-def test_log_counts_the_flows_that_bypass_banksman(capsys, guard_events):
+def test_log_counts_the_flows_that_bypass_droidlock(capsys, guard_events):
     assert main(["log", "--event", "guard", "--count"]) == 0
     rows = table_rows(capsys.readouterr().out)
     assert [(row["COUNT"], row["RESOURCE"], row["DETAILS"], row["HOLDER"]) for row in rows] == [
@@ -525,7 +525,7 @@ def test_the_log_text_says_why_a_release_drains():
     reset = Event(1_790_000_000.0, "release", "phone-1", drained=True)
     assert [console.log_rows([event])[0][4] for event in (scripts, reset)] == [
         "it drains while its scripts run: pid 7 in group 8",
-        "it drains while another banksman process resets its instance",
+        "it drains while another droidlock process resets its instance",
     ]
 
 
@@ -536,26 +536,26 @@ def test_the_log_text_says_that_a_release_ends_the_instance():
     )
     reaped = Event(1_790_000_000.0, "reap", "qa_phone", reason="released_end")
     assert [console.log_rows([event])[0][4] for event in (at_once, later, reaped)] == [
-        "held 1m; banksman ends its instance",
-        "it drains while its scripts run: pid 7 in group 8; banksman ends its instance after that",
-        "banksman ended the instance, as its holder asked at the release",
+        "held 1m; droidlock ends its instance",
+        "it drains while its scripts run: pid 7 in group 8; droidlock ends its instance after that",
+        "droidlock ended the instance, as its holder asked at the release",
     ]
 
 
-def test_the_log_text_says_that_banksman_ended_a_free_instance():
-    reaped = Event(1_790_000_000.0, "reap", "qa_phone", owner="banksman", reason="free_timeout")
+def test_the_log_text_says_that_droidlock_ended_a_free_instance():
+    reaped = Event(1_790_000_000.0, "reap", "qa_phone", owner="droidlock", reason="free_timeout")
     (row,) = console.log_rows([reaped])
     assert row[4:] == [
-        "banksman ended the instance, which had no lease for the free timeout of its kind",
-        "banksman",
+        "droidlock ended the instance, which had no lease for the free timeout of its kind",
+        "droidlock",
     ]
 
 
-def test_the_log_text_says_that_banksman_ended_an_instance_without_input():
-    reaped = Event(1_790_000_000.0, "reap", "qa_phone", owner="banksman", reason="unused")
+def test_the_log_text_says_that_droidlock_ended_an_instance_without_input():
+    reaped = Event(1_790_000_000.0, "reap", "qa_phone", owner="droidlock", reason="unused")
     (row,) = console.log_rows([reaped])
     assert row[4] == (
-        "banksman ended the instance, which had no lease, and no input for the unused timeout of"
+        "droidlock ended the instance, which had no lease, and no input for the unused timeout of"
         " its kind"
     )
 
@@ -590,7 +590,7 @@ def test_the_log_text_says_that_the_acquire_of_a_start_ended():
     void = Event(1_790_000_000.0, "void", "qa_phone", owner="/work/a", reason="acquire_gone")
     (row,) = console.log_rows([void])
     assert row[4].startswith(
-        "the banksman command that started or reset the instance ended before it was ready"
+        "the droidlock command that started or reset the instance ended before it was ready"
     )
 
 

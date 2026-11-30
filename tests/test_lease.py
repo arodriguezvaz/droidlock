@@ -2,9 +2,9 @@ from dataclasses import replace
 
 import pytest
 
-from banksman import LEASE_SCHEMA
-from banksman.errors import BanksmanError
-from banksman.lease import (
+from droidlock import LEASE_SCHEMA
+from droidlock.errors import DroidlockError
+from droidlock.lease import (
     ACQUIRE_GONE,
     BOOT_TIMEOUT,
     BOOTING,
@@ -177,7 +177,7 @@ def test_the_lease_file_carries_the_schema():
 
 
 def test_a_lease_file_of_an_earlier_schema_is_refused():
-    # Schema 7 had no label. Two banksman versions must not share one state directory.
+    # Schema 7 had no label. Two droidlock versions must not share one state directory.
     data = LEASE.to_json()
     del data["label"]
     data["schema"] = 7
@@ -188,7 +188,7 @@ def test_a_lease_file_of_an_earlier_schema_is_refused():
 @pytest.mark.parametrize("schema", [8, 9, 10, 11])
 def test_a_lease_file_of_an_earlier_schema_that_only_lacks_a_void_reason_is_read(schema):
     # Schemas 9 to 12 only added void reasons, so every file of schema 8 to 11 is a valid file of
-    # schema 12, and the leases of an earlier banksman stay after the upgrade.
+    # schema 12, and the leases of an earlier droidlock stay after the upgrade.
     lease = replace(LEASE, label="login-tests")
     data = lease.to_json()
     data["schema"] = schema
@@ -300,7 +300,7 @@ def test_common_resource_names_are_valid(resource):
     ],
 )
 def test_names_that_are_not_valid_are_refused(resource, kind, owner):
-    with pytest.raises(BanksmanError):
+    with pytest.raises(DroidlockError):
         check_names(resource, kind, Holder(owner))
 
 
@@ -333,7 +333,7 @@ def test_a_holder_with_every_field_is_valid():
     ],
 )
 def test_holder_fields_that_are_not_valid_are_refused(holder):
-    with pytest.raises(BanksmanError):
+    with pytest.raises(DroidlockError):
         check_names("phone-1", "device", holder)
 
 

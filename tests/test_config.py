@@ -5,8 +5,8 @@ from pathlib import Path
 import pytest
 from helpers import write_config
 
-from banksman import config
-from banksman.config import (
+from droidlock import config
+from droidlock.config import (
     DEFAULT_AGENTS,
     MAX_COUNT,
     STRICT,
@@ -19,8 +19,8 @@ from banksman.config import (
     load_config,
     parse_duration,
 )
-from banksman.lease import HARD_CAP, Holder, Timeouts
-from banksman.store import RELEASED
+from droidlock.lease import HARD_CAP, Holder, Timeouts
+from droidlock.store import RELEASED
 
 OWNER = "/work/tree-a"
 
@@ -38,11 +38,11 @@ def test_an_empty_file_is_the_default_configuration(config_path):
 
 
 def test_the_path_does_not_depend_on_the_environment(monkeypatch):
-    monkeypatch.delenv("BANKSMAN_CONFIG")
+    monkeypatch.delenv("DROIDLOCK_CONFIG")
     monkeypatch.setenv("HOME", "/somewhere/else")
     monkeypatch.setenv("XDG_CONFIG_HOME", "/somewhere/else/.config")
     home = pwd.getpwuid(os.geteuid()).pw_dir
-    assert default_config_path() == Path(home) / ".config" / "banksman" / "config.toml"
+    assert default_config_path() == Path(home) / ".config" / "droidlock" / "config.toml"
 
 
 def test_the_defaults_apply_to_every_kind_and_a_kind_can_set_its_own(config_path):
@@ -469,7 +469,7 @@ def test_a_fifo_is_refused_without_waiting_for_a_writer(config_path):
 
 def test_the_example_configuration_of_the_design_loads(config_path):
     design = (Path(__file__).resolve().parents[1] / "docs" / "DESIGN.md").read_text()
-    section = design[design.index("## 15. Using banksman from a project") :]
+    section = design[design.index("## 15. Using droidlock from a project") :]
     example = section[section.index("```toml\n") + len("```toml\n") : section.index("```\n", 1)]
     loaded = load_config(write_config(config_path, example))
     assert sorted(loaded.kinds) == ["device", "emulator", "port", "sdk"]

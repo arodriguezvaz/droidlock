@@ -3,9 +3,9 @@ import json
 import pytest
 from helpers import hook, table_rows, write_config
 
-from banksman import cli
-from banksman.cli import main
-from banksman.inventory import Decisions, Inventory, load_inventory, save_inventory
+from droidlock import cli
+from droidlock.cli import main
+from droidlock.inventory import Decisions, Inventory, load_inventory, save_inventory
 
 PRINT_ARGUMENT = "import sys; print(sys.argv[1])"
 
@@ -365,7 +365,7 @@ def test_the_end_of_the_input_writes_nothing(capsys, config_path, inventory_path
     configure(config_path, preselect=["*"])
     answers(monkeypatch)
     assert main(["admin", "discover"]) == 1
-    assert capsys.readouterr().err == "banksman: no answer, so nothing was written\n"
+    assert capsys.readouterr().err == "droidlock: no answer, so nothing was written\n"
     assert not inventory_path.exists()
 
 

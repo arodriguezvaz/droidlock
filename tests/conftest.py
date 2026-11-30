@@ -4,12 +4,12 @@ import pytest
 import shapes
 from helpers import FakeSystem
 
-from banksman import cli
-from banksman.config import CONFIG_ENV
-from banksman.identity import PID_VARIABLES, SESSION_VARIABLES
-from banksman.inventory import INVENTORY_ENV
-from banksman.lease import LEASE_VARIABLE
-from banksman.store import (
+from droidlock import cli
+from droidlock.config import CONFIG_ENV
+from droidlock.identity import PID_VARIABLES, SESSION_VARIABLES
+from droidlock.inventory import INVENTORY_ENV
+from droidlock.lease import LEASE_VARIABLE
+from droidlock.store import (
     ENDED_ENV,
     LOG_ENV,
     QUARANTINE_DIR_ENV,
@@ -30,7 +30,7 @@ def state_dir(tmp_path, monkeypatch):
 @pytest.fixture(autouse=True)
 def quarantine_dir(tmp_path, monkeypatch):
     # No test may write quarantines into the real home directory.
-    path = tmp_path / "home" / ".local" / "state" / "banksman" / "quarantine"
+    path = tmp_path / "home" / ".local" / "state" / "droidlock" / "quarantine"
     monkeypatch.setenv(QUARANTINE_DIR_ENV, str(path))
     return path
 
@@ -38,7 +38,7 @@ def quarantine_dir(tmp_path, monkeypatch):
 @pytest.fixture(autouse=True)
 def log_path(tmp_path, monkeypatch):
     # No test may write into the real log.
-    path = tmp_path / "home" / ".local" / "state" / "banksman" / "log.jsonl"
+    path = tmp_path / "home" / ".local" / "state" / "droidlock" / "log.jsonl"
     monkeypatch.setenv(LOG_ENV, str(path))
     return path
 
@@ -46,7 +46,7 @@ def log_path(tmp_path, monkeypatch):
 @pytest.fixture(autouse=True)
 def ended_path(tmp_path, monkeypatch):
     # No test may write into the real record of the ends of leases.
-    path = tmp_path / "home" / ".local" / "state" / "banksman" / "ended.json"
+    path = tmp_path / "home" / ".local" / "state" / "droidlock" / "ended.json"
     monkeypatch.setenv(ENDED_ENV, str(path))
     return path
 
@@ -54,7 +54,7 @@ def ended_path(tmp_path, monkeypatch):
 @pytest.fixture(autouse=True)
 def trace_path(tmp_path, monkeypatch):
     # No test may write into the real trace.
-    path = tmp_path / "home" / ".local" / "state" / "banksman" / "trace.jsonl"
+    path = tmp_path / "home" / ".local" / "state" / "droidlock" / "trace.jsonl"
     monkeypatch.setenv(TRACE_ENV, str(path))
     return path
 
@@ -78,7 +78,7 @@ def inventory_path(tmp_path, monkeypatch):
 
 @pytest.fixture(autouse=True)
 def no_agent_pid(monkeypatch):
-    # The agent that runs the tests, and a banksman run around them, must not change the owner
+    # The agent that runs the tests, and a droidlock run around them, must not change the owner
     # process or the session of a test.
     for variable in (*PID_VARIABLES.values(), *SESSION_VARIABLES.values(), LEASE_VARIABLE):
         monkeypatch.delenv(variable, raising=False)

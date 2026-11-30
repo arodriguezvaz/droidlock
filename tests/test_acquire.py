@@ -8,16 +8,16 @@ import sys
 import pytest
 from helpers import age_lease, hook, table_rows, work_in, write_config
 
-from banksman import cli
-from banksman.cli import main
-from banksman.inventory import Decisions, Inventory, save_inventory
-from banksman.lease import Holder, SerialSeen
-from banksman.store import Store
-from banksman.system import Machine
+from droidlock import cli
+from droidlock.cli import main
+from droidlock.inventory import Decisions, Inventory, save_inventory
+from droidlock.lease import Holder, SerialSeen
+from droidlock.store import Store
+from droidlock.system import Machine
 
 PRINT_ARGUMENT = "import sys; print(sys.argv[1])"
 # The hooks write the resource that they got to a file, so that a test sees that they ran.
-RECORD = "import os, sys; open(sys.argv[1], 'a').write(os.environ['BANKSMAN_RESOURCE'] + '\\n')"
+RECORD = "import os, sys; open(sys.argv[1], 'a').write(os.environ['DROIDLOCK_RESOURCE'] + '\\n')"
 FAIL = "raise SystemExit(5)"
 READ = "import sys; print(open(sys.argv[1]).read())"
 BENCH = [
@@ -122,7 +122,7 @@ def test_a_serial_that_a_shell_could_misread_is_not_printed(capsys, config_path)
 def test_an_instance_that_does_not_run_is_granted_ready_for_its_holder_to_start(
     capsys, config_path
 ):
-    # banksman starts nothing, and a fact from discovery can be wrong, so the holder checks
+    # droidlock starts nothing, and a fact from discovery can be wrong, so the holder checks
     # whether the instance runs, and starts it.
     configure(config_path)
     status, values, _ = acquire(capsys, "--where", "form=tablet")
@@ -149,7 +149,7 @@ def test_a_held_resource_is_not_granted_again_without_its_lease_id(capsys, confi
     _, first, _ = acquire(capsys, "--where", "kind=build")
     status, _, err = acquire(capsys, "--where", "kind=build")
     assert status == cli.EXIT_BUSY == 4
-    assert err == "banksman: every matching resource is in use: build-0\n"
+    assert err == "droidlock: every matching resource is in use: build-0\n"
     # The caller that passes its lease id keeps its lease.
     status, again, _ = acquire(capsys, "--where", "kind=build", "--lease", first["LEASE"])
     assert (status, again["LEASE"], again["KEPT"]) == (0, first["LEASE"], "true")
@@ -211,9 +211,9 @@ def test_a_wait_has_a_limit(capsys, config_path, monkeypatch):
     assert status == 4
     # A caller that waits, such as a build, says once why it does not go on.
     assert err.splitlines() == [
-        "banksman: every matching resource is in use: build-0; waiting up to 1s. banksman status"
+        "droidlock: every matching resource is in use: build-0; waiting up to 1s. droidlock status"
         " shows who holds them",
-        "banksman: every matching resource is still in use: build-0",
+        "droidlock: every matching resource is still in use: build-0",
     ]
 
 
@@ -236,7 +236,7 @@ def test_a_request_that_waits_stops_when_its_owner_process_ends(capsys, config_p
         owner.wait()
     assert status == 1
     assert err.splitlines()[-1] == (
-        f"banksman: the owner process {owner.pid} has ended, so the request stops waiting"
+        f"droidlock: the owner process {owner.pid} has ended, so the request stops waiting"
     )
 
 
@@ -278,7 +278,7 @@ def test_a_request_looks_again_at_once_only_once_in_a_row(capsys, config_path, m
     looks = released_during_discovery(monkeypatch, times=3)
     status, _, err = acquire(capsys, "--where", "kind=build")
     assert (status, len(looks)) == (cli.EXIT_BUSY, 2)
-    assert err == "banksman: every matching resource is in use: build-0\n"
+    assert err == "droidlock: every matching resource is in use: build-0\n"
     assert leases() == {}
 
 
@@ -290,7 +290,7 @@ def test_a_request_that_nothing_permitted_matches_fails_at_once(
     status, _, err = acquire(capsys, "--where", "avd=Personal_AVD", "--wait", "1h")
     assert status == 1
     assert "no permitted resource that is present now matches avd=Personal_AVD" in err
-    assert "banksman: note: qa_gone (kind emulator) is allowed but not present now" in err
+    assert "droidlock: note: qa_gone (kind emulator) is allowed but not present now" in err
     assert leases() == {}
 
 
@@ -312,7 +312,7 @@ def test_a_request_with_an_unknown_attribute_or_kind_is_an_error(
 def test_a_machine_without_permitted_resources_says_so(capsys):
     assert main(["acquire"]) == 1
     assert capsys.readouterr().err.startswith(
-        "banksman: no permitted resource is present now. The operator decides"
+        "droidlock: no permitted resource is present now. The operator decides"
     )
 
 
@@ -358,7 +358,7 @@ def test_the_serial_is_read_again_after_a_reset(capsys, config_path, tmp_path):
 # What the discover hook writes: the state of the lease on qa_phone when discovery runs.
 WATCH = (
     "import json, os, sys; "
-    "path = os.path.join(os.environ['BANKSMAN_STATE_DIR'], 'qa_phone.json'); "
+    "path = os.path.join(os.environ['DROIDLOCK_STATE_DIR'], 'qa_phone.json'); "
     "os.path.exists(path) and open(sys.argv[2], 'a').write(json.load(open(path))['state'] + '\\n'); "
     "print(open(sys.argv[1]).read())"
 )
@@ -495,7 +495,7 @@ def test_a_failing_on_acquire_hook_gives_the_lease_back(capsys, config_path):
     status, values, err = acquire(capsys, "--where", "form=phone")
     assert (status, values) == (1, {})
     assert err == (
-        "banksman: cannot reset qa_phone: the on_acquire hook failed with exit status 5;"
+        "droidlock: cannot reset qa_phone: the on_acquire hook failed with exit status 5;"
         " the lease is given back\n"
     )
     assert leases() == {}
@@ -522,7 +522,7 @@ def test_release_frees_the_resource_and_says_so(capsys, config_path):
     assert main(arguments) == 0
     assert capsys.readouterr().out == "Released build-0: it is free.\n"
     assert main(arguments) == 3
-    assert capsys.readouterr().err == "banksman: the lease is lost: build-0 has no lease\n"
+    assert capsys.readouterr().err == "droidlock: the lease is lost: build-0 has no lease\n"
 
 
 @pytest.mark.parametrize(
@@ -554,7 +554,7 @@ def test_release_all_gives_back_only_the_leases_of_one_agent_process(capsys, con
     assert capsys.readouterr().out == f"Process {os.getpid()} holds no lease.\n"
 
 
-def test_release_with_end_gives_back_an_instance_that_banksman_did_not_start_as_it_is(
+def test_release_with_end_gives_back_an_instance_that_droidlock_did_not_start_as_it_is(
     capsys, config_path
 ):
     configure(config_path)
@@ -562,7 +562,7 @@ def test_release_with_end_gives_back_an_instance_that_banksman_did_not_start_as_
     acquire(capsys, "--where", "kind=build", *me)
     acquire(capsys, "--where", "form=phone", *me)
     assert main(["release", "--all", "--end", *me]) == 0
-    kept = "banksman did not start its instance, so it leaves it as it is."
+    kept = "droidlock did not start its instance, so it leaves it as it is."
     assert capsys.readouterr().out.splitlines() == [
         f"Released build-0: it is free. {kept}",
         f"Released qa_phone: it is free. {kept}",
@@ -632,7 +632,7 @@ def test_an_account_is_leased_with_its_device(capsys, config_path):
     status, _, err = acquire(capsys, "--where", "form=phone", "--accounts", "1")
     assert status == cli.EXIT_BUSY
     assert err == (
-        "banksman: every matching resource, or the accounts on it, is in use: R5CR0001,"
+        "droidlock: every matching resource, or the accounts on it, is in use: R5CR0001,"
         " R5CR0002\n"
     )
     # A run that does not ask for an account can still get that phone.
@@ -744,7 +744,7 @@ def test_a_joint_acquire_takes_nothing_while_a_part_is_in_use(capsys, config_pat
     status, _, err = acquire(capsys, *arguments, "--where", "form=tablet")
     assert status == cli.EXIT_BUSY
     assert err == (
-        "banksman: the parts of the request cannot all be granted, because resources or accounts"
+        "droidlock: the parts of the request cannot all be granted, because resources or accounts"
         " that they need are in use: phone: qa_phone; tablet: qa_tablet\n"
     )
     assert list(leases()) == ["qa_tablet"]
@@ -756,7 +756,7 @@ def test_a_failing_reset_gives_back_every_new_lease_of_the_request(capsys, confi
     status, values, err = acquire(capsys, *arguments, "--where", "form=phone")
     assert (status, values) == (1, {})
     assert err == (
-        "banksman: cannot reset qa_phone: the on_acquire hook failed with exit status 5;"
+        "droidlock: cannot reset qa_phone: the on_acquire hook failed with exit status 5;"
         " the new leases are given back\n"
     )
     assert leases() == {}
@@ -801,7 +801,7 @@ def test_a_lease_lost_while_the_request_is_reset_gives_back_every_new_lease(
     status, values, err = acquire(capsys, *arguments, "--where", "form=phone")
     assert (status, values) == (1, {})
     assert err == (
-        "banksman: the lease on build-0 is void: nothing touched the lease for the idle timeout"
+        "droidlock: the lease on build-0 is void: nothing touched the lease for the idle timeout"
         " while the instances of the request were started or reset; the new leases are given"
         " back\n"
     )
