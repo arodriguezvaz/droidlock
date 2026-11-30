@@ -1,20 +1,20 @@
 # Limits
 
-`droidlock-opencode` coordinates agents that go through its configured paths. It is not a
-security boundary and it does not make an emulator multi-user.
+`droidlock` coordinates agents that go through its configured paths. It is not a security boundary
+and it does not make an emulator multi-user.
 
 ## The guard is a guardrail, not a sandbox
 
-The adb guard is a wrapper on `PATH`. These paths bypass it:
+The `adb` guard is a wrapper on `PATH`. These paths bypass it:
 
-- an absolute path to adb, such as `/usr/bin/adb` or the SDK's `platform-tools/adb`;
-- Android Studio's own deploy and Device Manager, which use bundled adb;
-- a tool that talks to the adb server on `localhost:5037` directly;
-- a user or process that stops or wipes the emulator outside adb.
+- an absolute path to `adb`, such as `/usr/bin/adb` or the SDK's `platform-tools/adb`;
+- Android Studio's own deploy and Device Manager, which use bundled `adb`;
+- a tool that talks to the `adb` server on `localhost:5037` directly;
+- a user or process that stops or wipes the emulator outside `adb`.
 
-OpenCode permissions in this repository deny the most common absolute paths and destructive
-commands, but a determined process running as the same user can still bypass a wrapper. If you
-need a hard boundary, run agents under a separate user account or use a port-level adb broker.
+Agent hooks and permissions can deny the most common absolute paths and destructive commands, but a
+determined process running as the same user can still bypass a wrapper. If you need a hard
+boundary, run agents under a separate user account or use a port-level `adb` broker.
 
 ## Android Studio
 
@@ -26,7 +26,7 @@ PATH/path-based guard with a broker on port 5037.
 
 ## Multiple instances of one AVD
 
-An AVD launched as several emulators with `-read-only` has no single serial that droidlock can
+An AVD launched as several emulators with `-read-only` has no single serial that `droidlock` can
 assign to a lease. Use separate AVDs for parallel work; `Medium_Phone` and `Pixel_8` are different
 resources, two read-only copies of `Medium_Phone` are not.
 
@@ -39,14 +39,16 @@ you create AVDs often.
 
 ## Leases expire
 
-A lease is released on `session.idle`/`session.deleted` by the plugin, or expires after the idle
-timeout (20 minutes by default) or the hard cap (3 hours). If the plugin is disabled, a lease can
-hold an AVD until the timeout or until you run `droidlock release --lease <id>`.
+A lease is released when an agent's hook fires (such as `session.idle`/`session.deleted` or a stop
+hook), or expires after the idle timeout (20 minutes by default) or the hard cap (3 hours). If no
+release hook runs, a lease can hold an AVD until the timeout or until you run
+`droidlock release --lease <id>`.
 
 ## Plugin loading
 
-OpenCode's plugin loader is new and may cache a failed load. The adb shim is independent of the
-plugin, so `adb` stays gated. If Gradle automation stops working, restart OpenCode once:
+Agent plugin loaders (such as OpenCode's) may cache a failed load. The universal `adb` shim is
+independent of any plugin, so `adb` stays gated. If Gradle automation stops working in OpenCode,
+restart it once:
 
 ```sh
 opencode service restart
@@ -54,21 +56,21 @@ opencode service restart
 
 Then check `droidlock status` and `droidlock admin doctor`.
 
-## Beta upstream
+## Beta status
 
-This distribution is based on droidlock 0.2.0, which is beta. Until 1.0.0, commands and file
-formats can change between minor versions. Pin the version you install and re-run
-`droidlock admin doctor` after an upgrade; the doctor names the generated files to save again.
+`droidlock` is pre-1.0. Until 1.0.0, commands and file formats can change between minor versions.
+Pin the version you install and re-run `droidlock admin doctor` after an upgrade; the doctor names
+the generated files to save again.
 
 ## Fail-open
 
 The guard fails open when it cannot decide, because a guard that blocks every device is worse
-than a short time without protection. If droidlock cannot start, the adb wrapper runs the saved
-adb and says the call is not checked. The Gradle guard behaves the same way.
+than a short time without protection. If `droidlock` cannot start, the `adb` wrapper runs the saved
+`adb` and says the call is not checked. The Gradle guard behaves the same way.
 
 ## Secrets and personal data
 
 The guard is not a security boundary, but the files it writes are private: the lease store is
 `0700`, leases and logs are `0600`, and config/inventory must be `0600`. Do not put tokens or
-credentials in `AGENTS.md`, prompts or committed config. The OpenCode plugin's debug output, if
-enabled, may include session IDs; keep it out of public logs.
+credentials in `AGENTS.md`, prompts or committed config. Plugin debug output, if enabled, may
+include session IDs; keep it out of public logs.

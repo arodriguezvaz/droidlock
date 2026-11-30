@@ -9,7 +9,7 @@
 #     exit "$status"
 #
 # POSIX sh. Without droidlock on PATH, droidlock_acquire and droidlock_release do nothing, and
-# droidlock_run runs the command as it is. https://github.com/Twinsen81/banksman
+# droidlock_run runs the command as it is. https://github.com/arodriguezvaz/droidlock
 
 # The variables are for the scripts that source this file.
 # shellcheck disable=SC2034

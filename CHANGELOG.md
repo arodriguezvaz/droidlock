@@ -1,50 +1,46 @@
 # Changelog
 
-All notable changes to **banksman-opencode**, the downstream integration, are documented here.
-Upstream banksman changes are in [docs/upstream-CHANGELOG.md](docs/upstream-CHANGELOG.md).
+All notable changes to **droidlock** are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
-project follows Semantic Versioning for the integration layer. The upstream package remains
-banksman 0.2.0 under its own versioning.
+project follows Semantic Versioning.
 
 ## [Unreleased]
 
 ### Added
 
-- OpenCode session identity: `OPENCODE_SESSION_ID`, plus `OPENCODE=1` / `AI_AGENT=opencode`
-  detection when no `opencode` process is in the caller's tree (for example a Gradle daemon).
-- Session-first ownership in the lease store: the shared `opencode serve` PID no longer makes
-  another session's leases the caller's.
-- Session-aware adb and Gradle guards, and the session in `status` / `held` labels.
-- `banksman admin install-opencode`: writes the adb wrapper, the OpenCode shim, the Gradle guard,
-  the example configuration and the plugin from the copies in the package, with `--dry-run`,
-  `--yes`, `--uninstall` and backups. `install.sh` downloads the source and runs it.
-- `src/banksman/opencode-adb-shim.py`: an `adb` wrapper for OpenCode sessions that adopts or
-  acquires the session lease and then delegates to the banksman adb guard.
-- `src/banksman/opencode-plugin.ts`: an OpenCode plugin that injects `BANKSMAN_LEASE` and
-  `ANDROID_SERIAL` into Gradle device commands and releases the lease on `session.idle` /
-  `session.deleted`.
-- `banksman admin doctor` checks the OpenCode shim, the plugin and its listing, and accepts the
-  shim as the first `adb` when it delegates to the wrapper.
-- Documentation and this downstream changelog.
-- Tests for OpenCode identity, session isolation, adb guard, Gradle guard, status labels, the
-  installer and the doctor checks.
+- **Multi-agent support for any coding agent**:
+  - Auto-detection and interactive installer (`./install.sh` / `droidlock admin install`) supporting
+    12 popular coding agents: Claude Code, Cursor, Codex CLI, OpenCode, Hermes Agent, Gemini CLI,
+    Antigravity, Kiro, VS Code (Copilot Chat), GitHub Copilot CLI, JetBrains IDEs (Copilot), and Pi.
+  - Works with any other coding agent via the universal `adb` shim (`~/.local/bin/adb`) and
+    `droidlock run`.
+  - Native Antigravity plugin (`antigravity-plugin.json`, `antigravity-hooks.json`,
+    `antigravity-hook.py`, `SKILL.md`) with session isolation via `ANTIGRAVITY_CONVERSATION_ID`.
+  - Agent skills (`SKILL.md`) generated from `src/droidlock/agent-guide.md`.
+- OpenCode session identity (`OPENCODE_SESSION_ID`, `OPENCODE=1` / `AI_AGENT=opencode`) and
+  TypeScript plugin (`src/droidlock/opencode-plugin.ts`).
+- Session-first ownership in the lease store: shared parent daemon/server PIDs no longer expose
+  another session's leases.
+- Session-aware `adb` and Gradle guards, and session labels in `status` / `held`.
+- `droidlock admin doctor` checks the universal `adb` shim, Gradle guard, and installed plugins.
+- Documentation for all supported agents (`docs/agents.md`), installation (`docs/install.md`),
+  architecture (`docs/architecture.md`), troubleshooting (`docs/troubleshooting.md`), and limits
+  (`docs/limits.md`).
 
 ### Changed
 
-- The adapter files moved into the package (`src/banksman/`), so a wheel, the installer and the
-  doctor use one copy.
-- `scripts/install-opencode.sh` delegates to `banksman admin install-opencode`.
-- README and install documentation reduced to the installer; the troubleshooting page is new.
+- Renamed the project, CLI, package, environment variables, and documentation to **droidlock**.
+- Adapter files live inside `src/droidlock/` so wheels, the installer, and `doctor` share a single
+  source of truth.
 
 ### Fixed
 
-- `guard.events()` now has the `Caller.session` property it expects, so guard events carry the
-  session instead of being silently dropped by `record()`.
+- `guard.events()` carries `Caller.session` so guard events record the session accurately.
 
 ## [0.1.0] - 2026-11-11
 
 ### Added
 
-- Initial downstream of banksman 0.2.0 for OpenCode: session identity, adb shim, Gradle plugin,
-  configuration example and setup notes.
+- Initial release of `droidlock`: session identity, `adb` shim, Gradle guard, plugin integration,
+  configuration example, and setup documentation.

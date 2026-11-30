@@ -4,7 +4,7 @@
 # From a checkout:
 #     ./install.sh
 # From GitHub, without a checkout:
-#     curl -fsSL https://raw.githubusercontent.com/arodriguezvaz/banksman-opencode/main/install.sh | sh
+#     curl -fsSL https://raw.githubusercontent.com/arodriguezvaz/droidlock/main/install.sh | sh
 #
 # Every argument goes to `droidlock admin install-opencode`, for example --dry-run or --yes. Set
 # DROIDLOCK_REF to a tag or a branch, for example DROIDLOCK_REF=v0.2.0.
@@ -13,7 +13,7 @@ set -eu
 REF=${DROIDLOCK_REF:-main}
 DEST=${DROIDLOCK_HOME:-$HOME/.local/share/droidlock-opencode}
 BIN=${DROIDLOCK_BIN_DIR:-$HOME/.local/bin}
-REPOSITORY=${DROIDLOCK_REPOSITORY:-arodriguezvaz/banksman-opencode}
+REPOSITORY=${DROIDLOCK_REPOSITORY:-arodriguezvaz/droidlock}
 
 # A checkout runs from its own directory: the package has no dependency outside the standard
 # library, so there is nothing to build.

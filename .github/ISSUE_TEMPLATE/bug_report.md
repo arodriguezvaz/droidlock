@@ -1,6 +1,6 @@
 ---
 name: Bug report
-about: Report a problem with banksman
+about: Report a problem with droidlock
 title: "[bug] "
 labels: bug
 assignees: ""
@@ -12,7 +12,7 @@ A clear description of the bug.
 
 ## Environment
 
-- banksman version (`banksman version`):
+- droidlock version (`droidlock version`):
 - Operating system and version:
 - Python version:
 - `adb version`, if the problem involves an Android device or emulator:
@@ -30,6 +30,6 @@ A clear description of the bug.
 
 ## Logs
 
-<!-- Paste the relevant part of `banksman status --json` and `banksman log`.
+<!-- Paste the relevant part of `droidlock status --json` and `droidlock log`.
      IMPORTANT: redact device serials, account addresses, and repository names
      before sharing. -->

@@ -1,6 +1,6 @@
 # Supported Agents (`droidlock`)
 
-`droidlock` builds on [Twinsen81/banksman](https://github.com/Twinsen81/banksman) to coordinate shared Android emulators and devices across 12 coding agents.
+`droidlock` coordinates shared Android emulators and devices across **any coding agent**. It ships with built-in auto-detection and dedicated integrations for 12 popular coding agents, plus a universal `adb` shim and CLI (`droidlock run`) that work with any other agent or automation tool.
 
 ## Interactive & CLI Selection
 
@@ -22,7 +22,7 @@ You can also select agents non-interactively:
 
 ```sh
 droidlock admin install --agents auto --yes                 # all detected agents
-droidlock admin install --agents all --yes                  # all 12 agents
+droidlock admin install --agents all --yes                  # all 12 built-in agents
 droidlock admin install --agents antigravity,opencode,pi --yes
 ```
 
@@ -34,9 +34,9 @@ Legacy single-agent commands remain available:
 
 | ID | Agent | Detection | Installed files | Session variable |
 |---|---|---|---|---|
-| `claude` | Claude Code | `~/.claude` or `claude` | `~/.claude/skills/droidlock/SKILL.md` | `CLAUDE_CODE_SESSION_ID` (native upstream) |
+| `claude` | Claude Code | `~/.claude` or `claude` | `~/.claude/skills/droidlock/SKILL.md` | `CLAUDE_CODE_SESSION_ID` |
 | `cursor` | Cursor | `~/.cursor` or `cursor` | `~/.cursor/skills/droidlock/SKILL.md` | `CURSOR_SESSION_ID` / process |
-| `codex` | Codex CLI | `~/.codex` or `codex` | `~/.codex/skills/droidlock/SKILL.md` | `CODEX_SESSION_ID` (native upstream) |
+| `codex` | Codex CLI | `~/.codex` or `codex` | `~/.codex/skills/droidlock/SKILL.md` | `CODEX_SESSION_ID` |
 | `opencode` | OpenCode | `~/.config/opencode` or `opencode` | `~/.config/opencode/plugins/droidlock-opencode/{index.ts,package.json}` | `OPENCODE_SESSION_ID` |
 | `hermes` | Hermes Agent | `~/.hermes` or `hermes` | `~/.hermes/skills/droidlock/SKILL.md` | `HERMES_SESSION_ID` / process |
 | `gemini` | Gemini CLI | `~/.gemini` or `gemini` | `~/.gemini/skills/droidlock/SKILL.md` | `GEMINI_SESSION_ID` / process |
@@ -48,7 +48,19 @@ Legacy single-agent commands remain available:
 | `pi` | Pi | `~/.pi/agent`, `~/.pi` or `pi` | `~/.pi/agent/skills/droidlock/SKILL.md` | `PI_SESSION_ID` / process |
 
 All agents share:
-- `~/.local/share/droidlock/bin/adb` (droidlock `adb` guard wrapper)
+- `~/.local/share/droidlock/bin/adb` (`droidlock` `adb` guard wrapper)
 - `~/.local/bin/adb` (universal `adb` shim)
 - `~/.gradle/init.d/droidlock-gradle-guard.gradle` and `~/.gradle/droidlock/gradle-guard.gradle`
 - `~/.config/droidlock/config.toml` (never overwritten unless `--overwrite-config` is passed)
+
+## Using `droidlock` with Any Other Agent
+
+Even if your coding agent is not in the table above, `droidlock` still works out of the box:
+
+1. **Universal `adb` shim**: any agent that invokes `adb` from `PATH` goes through `~/.local/bin/adb`, which acquires or adopts a lease for that agent's process/session and enforces the `adb` guard.
+2. **Explicit lease wrapping**: any agent, shell, or CI script can run Gradle, Maestro, Flutter, React Native, or `adb` commands under a lease with:
+   ```sh
+   droidlock run --where kind=emulator -- ./gradlew connectedDebugAndroidTest
+   ```
+3. **Custom agent recognition**: add your agent's process name under `[holder] agents = [...]` in `~/.config/droidlock/config.toml` so `droidlock` recognizes it in `status`, `held`, and `log`.
+4. **Agent instructions**: point your agent's system prompt or rules file to `src/droidlock/agent-guide.md` (the same guide installed as `SKILL.md` for built-in agents).

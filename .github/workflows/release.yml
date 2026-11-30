@@ -47,8 +47,8 @@ jobs:
       - name: Check that the tag names the version of the package
         run: |
           version="${GITHUB_REF_NAME#v}"
-          test -f "dist/banksman-${version}.tar.gz"
-          test -f "dist/banksman-${version}-py3-none-any.whl"
+          test -f "dist/droidlock-${version}.tar.gz"
+          test -f "dist/droidlock-${version}-py3-none-any.whl"
           test "$(find dist -type f | wc -l)" -eq 2
 
       - name: Check that the wheel carries no tests
@@ -89,7 +89,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: pypi
-      url: https://pypi.org/project/banksman/
+      url: https://pypi.org/project/droidlock/
     permissions:
       # Trusted publishing: PyPI accepts the OIDC token of this job instead of a stored token.
       id-token: write
@@ -123,6 +123,6 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" dist/* \
             --repo "$GITHUB_REPOSITORY" \
-            --title "banksman ${GITHUB_REF_NAME#v}" \
+            --title "droidlock ${GITHUB_REF_NAME#v}" \
             --notes-file release-notes.md \
             --verify-tag

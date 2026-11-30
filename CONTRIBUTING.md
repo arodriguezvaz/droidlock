@@ -1,6 +1,6 @@
-# Contributing to banksman
+# Contributing to droidlock
 
-Thanks for your interest in improving banksman. This guide covers setup, tests, the project
+Thanks for your interest in improving droidlock. This guide covers setup, tests, the project
 layout, coding standards, the sign-off requirement, and the pull-request process. By
 contributing you agree that your work is licensed under the project's
 [Apache License 2.0](LICENSE).
@@ -25,8 +25,8 @@ that already run on the machine.
 
 ## Project layout
 
-- `src/banksman/`: the package. `launcher.py` is the entry point: it starts `guard.py` for
-  `banksman guard` and `cli.py` for every other command. `store.py` keeps the lease
+- `src/droidlock/`: the package. `launcher.py` is the entry point: it starts `guard.py` for
+  `droidlock guard` and `cli.py` for every other command. `store.py` keeps the lease
   files, `history.py` keeps the log, `console.py` builds what `status` and `watch` show,
   `config.py` reads the configuration file, `fencing.py` has the rules for the
   scripts that use a resource and for the signals that the reaper may send, `identity.py`
@@ -44,16 +44,16 @@ that already run on the machine.
 - **No runtime dependencies.** The standard library only. Test-only dependencies are fine.
 - **One module per external tool.** Only one module may run `adb`, only one may run the
   emulator, and so on. Everything else works on plain data.
-- **banksman knows no app.** No package names, app data, app servers, test accounts, or
+- **droidlock knows no app.** No package names, app data, app servers, test accounts, or
   app ports in the code, the presets, or the examples.
 - **Treat holder text as untrusted.** Never print it without removing terminal control
   sequences, and keep it out of the default JSON output.
-- **Operator-only commands go under `banksman admin`.**
+- **Operator-only commands go under `droidlock admin`.**
 - Type hints on public functions. Comments explain why, not what.
 
 ## Developer Certificate of Origin (DCO)
 
-All commits must be signed off. banksman uses the
+All commits must be signed off. droidlock uses the
 [Developer Certificate of Origin 1.1](https://developercertificate.org/): by adding a
 `Signed-off-by` line, you certify that you wrote the contribution or otherwise have the
 right to submit it under the project's open-source license.
@@ -86,7 +86,7 @@ request must carry a sign-off line.
 
 ## Compatibility expectations
 
-banksman follows [Semantic Versioning](https://semver.org/). Before `1.0.0`, anything may
+droidlock follows [Semantic Versioning](https://semver.org/). Before `1.0.0`, anything may
 change between minor versions. The surfaces that will be treated as public API are the CLI
 (commands, flags, exit codes, and `KEY=value` output), the JSON output and its `schema`
 number, the lease file format, the log file format, the configuration files, and the hook
@@ -106,21 +106,21 @@ the GitHub release with the notes of the version from `CHANGELOG.md`. It stops b
 the tag is not on `main`, when the tag and the version of the package differ, or when
 `CHANGELOG.md` has no section for the version.
 
-1. In a PR, set `__version__` in `src/banksman/__init__.py` to `X.Y.Z`. In `CHANGELOG.md`, move
+1. In a PR, set `__version__` in `src/droidlock/__init__.py` to `X.Y.Z`. In `CHANGELOG.md`, move
    the entries under `## [Unreleased]` to a new section `## [X.Y.Z] - YYYY-MM-DD`, and update
    the links at the end of the file. Name every change of `LEASE_SCHEMA` or `OUTPUT_SCHEMA` in
-   the notes, because an operator must then save again the files that banksman printed.
+   the notes, because an operator must then save again the files that droidlock printed.
 2. After the merge, tag the merge commit and push the tag:
 
    ```bash
    git switch main && git pull
-   git tag -a vX.Y.Z -m "banksman X.Y.Z"
+   git tag -a vX.Y.Z -m "droidlock X.Y.Z"
    git push origin vX.Y.Z
    ```
 
-3. Check that the workflow passes, that <https://pypi.org/project/banksman/> shows the version,
+3. Check that the workflow passes, that <https://pypi.org/project/droidlock/> shows the version,
    and that the GitHub release exists.
-4. On each machine that uses banksman, run `pipx upgrade banksman` and `banksman admin doctor`,
+4. On each machine that uses droidlock, run `pipx upgrade droidlock` and `droidlock admin doctor`,
    and save again the files that it names.
 
 PyPI accepts the release because the project has a trusted publisher for this repository, the

@@ -26,11 +26,11 @@ classifiers = [
 dependencies = []
 
 [project.urls]
-Homepage = "https://github.com/Twinsen81/banksman"
-Repository = "https://github.com/Twinsen81/banksman"
-Documentation = "https://github.com/Twinsen81/banksman/blob/main/docs/PROJECTS.md"
-Changelog = "https://github.com/Twinsen81/banksman/blob/main/CHANGELOG.md"
-Issues = "https://github.com/Twinsen81/banksman/issues"
+Homepage = "https://github.com/arodriguezvaz/droidlock"
+Repository = "https://github.com/arodriguezvaz/droidlock"
+Documentation = "https://github.com/arodriguezvaz/droidlock/blob/main/docs/PROJECTS.md"
+Changelog = "https://github.com/arodriguezvaz/droidlock/blob/main/CHANGELOG.md"
+Issues = "https://github.com/arodriguezvaz/droidlock/issues"
 
 [project.optional-dependencies]
 test = ["pytest>=7"]

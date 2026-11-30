@@ -1,6 +1,6 @@
 ---
 name: Feature request
-about: Suggest an idea or enhancement for banksman
+about: Suggest an idea or enhancement for droidlock
 title: "[feature] "
 labels: enhancement
 assignees: ""
@@ -8,7 +8,7 @@ assignees: ""
 
 ## Problem
 
-What are you trying to do that banksman doesn't support today?
+What are you trying to do that droidlock doesn't support today?
 
 ## Proposed solution
 

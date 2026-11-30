@@ -1,56 +1,55 @@
 # Architecture
 
-`droidlock-opencode` is a small OpenCode-specific layer over droidlock. The engine is droidlock:
-leases, the wait loop, the reaper, the adb guard, the Gradle guard, AVD discovery and the
-configuration/inventory. This repository adds the session identity and the two adapters that make
-the engine transparent to OpenCode.
+`droidlock` is a multi-agent Android emulator and device lease manager. It coordinates leases,
+waiting, reaping, the `adb` guard, the Gradle guard, AVD discovery, and configuration/inventory
+across any coding agent running on the same machine.
 
 ## Components
 
 | Component | Where | Role |
 |---|---|---|
-| droidlock fork | `src/droidlock` | The engine, plus OpenCode session identity |
-| `droidlock` launcher | `bin/droidlock` | Runs the fork from the checkout, standard library only |
-| installer | `droidlock admin install-opencode` | Writes the files below from the copies in the package |
-| adb shim | `src/droidlock/opencode-adb-shim.py` | Reads the OpenCode session, adopts/acquires a lease, then runs droidlock's adb wrapper |
-| droidlock adb wrapper | generated: `~/.local/share/droidlock/bin/adb` | The guard: permits or refuses an adb call |
-| OpenCode plugin | `src/droidlock/opencode-plugin.ts` | Rewrites Gradle device commands with the lease/serial and releases on idle |
-| Gradle guard | `~/.gradle/init.d` + `~/.gradle/droidlock` | Checks install/uninstall/connected tasks against leases |
-| config/inventory | `~/.config/droidlock/` | Which AVDs agents may use, timeouts, strict mode |
+| Core engine | `src/droidlock` | Leases, multi-agent session identity, guards, discovery, reaper |
+| `droidlock` launcher | `bin/droidlock` | Runs `droidlock` from the checkout, standard library only |
+| Installer | `droidlock admin install` | Auto-detects agents and writes shared guards, skills, and plugins |
+| Universal `adb` shim | `src/droidlock/opencode-adb-shim.py` -> `~/.local/bin/adb` | Detects the active agent session, adopts/acquires a lease, then runs the `droidlock` `adb` wrapper |
+| `droidlock` `adb` wrapper | generated: `~/.local/share/droidlock/bin/adb` | The guard: permits or refuses an `adb` call |
+| Native plugins & hooks | OpenCode (`opencode-plugin.ts`), Antigravity (`antigravity-hook.py`) | Rewrite Gradle/Maestro/Flutter device commands with the lease/serial and release on idle/stop |
+| Agent skills | `src/droidlock/agent-guide.md` -> per-agent `SKILL.md` | Teaches any coding agent how to use `droidlock` |
+| Gradle guard | `~/.gradle/init.d` + `~/.gradle/droidlock` | Checks `install*`/`uninstall*`/`connected*` tasks against leases |
+| Config & inventory | `~/.config/droidlock/` | Which AVDs agents may use, timeouts, strict mode |
 
 ## Request flow
 
-### adb
+### `adb`
 
 ```text
-OpenCode session A
-  │  OPENCODE_SESSION_ID=ses_a
+Agent session A
+  │  session env var (e.g. OPENCODE_SESSION_ID, ANTIGRAVITY_CONVERSATION_ID, CLAUDE_CODE_SESSION_ID) or process tree
   ▼
-adb shim
-  ├─ droidlock held --json          (adopt a lease already held by ses_a)
+universal adb shim (~/.local/bin/adb)
+  ├─ droidlock held --json          (adopt a lease already held by session A)
   └─ droidlock acquire --where kind=emulator --start --json   (otherwise)
   ▼
 DROIDLOCK_LEASE=... ANDROID_SERIAL=emulator-5554
   ▼
-droidlock adb wrapper / guard
-  ├─ lease is ses_a's → adb runs
-  └─ lease is ses_b's → refused with the holder's name
+droidlock adb wrapper / guard (~/.local/share/droidlock/bin/adb)
+  ├─ lease is session A's → adb runs
+  └─ lease is session B's → refused with the holder's name
   ▼
 emulator-5554
 ```
 
 Read-only host commands (`adb devices`, `adb version`, `adb start-server`, …) pass through
 without a lease. Destructive commands (`adb emu kill`, `adb kill-server`) are blocked by the shim
-and by OpenCode permissions.
+and by agent hooks/permissions.
 
-### Gradle
+### Gradle & device runners
 
 ```text
-OpenCode session A
-  │  tool.execute.before (sessionID is available here)
+Agent session A
+  │  plugin / hook (OpenCode, Antigravity) or `droidlock run` (any agent)
   ▼
-plugin
-  ├─ droidlock acquire --where kind=emulator --start --json
+droidlock acquire --where kind=emulator --start --json
   └─ export DROIDLOCK_LEASE=... ANDROID_SERIAL=...
   ▼
 ./gradlew installDebug / connectedDebugAndroidTest
@@ -60,38 +59,33 @@ droidlock Gradle guard
   └─ refuses another holder's AVD before compiling
 ```
 
-OpenCode's shell hook does not receive the session id; its tool hook does. That is why the
-plugin uses `tool.execute.before`, not `shell.create.before`.
-
 ## Lease lifecycle
 
-1. A session asks for a device. The shim or plugin calls `droidlock acquire --where kind=emulator`.
-2. Droidlock chooses a free allowed AVD, starts it if needed, waits for boot and records the
-   serial. The lease is held by the session; the owner process is only a liveness hint.
+1. A session asks for a device. The shim, plugin, or `droidlock run` calls
+   `droidlock acquire --where kind=emulator`.
+2. `droidlock` chooses a free allowed AVD, starts it if needed, waits for boot, and records the
+   serial. The lease is held by the session; the owner process is a liveness hint.
 3. The guard permits calls while the lease is held and refuses calls on another session's AVD.
-4. On `session.idle` or `session.deleted`, the plugin releases the lease. The AVD stays running;
-   the next session gets it without a cold boot.
-5. If the holder crashes or the plugin is disabled, the lease expires after the idle timeout
+4. When the session finishes (or on `session.idle` / `session.deleted` / stop hook), the lease is
+   released. The AVD stays running so the next session gets it without a cold boot.
+5. If the holder crashes or no release hook runs, the lease expires after the idle timeout
    (20 minutes by default) or the hard cap.
 
-## Why the fork
+## Multi-agent session identity
 
-Upstream droidlock identifies a holder by the nearest agent process and, optionally, an
-agent-specific session variable. OpenCode runs all sessions under one `opencode serve` process,
-so the process tree says "one holder". The fork adds:
+`droidlock` identifies a holder by session variable first, then by the nearest agent process:
 
-- `OPENCODE_SESSION_ID` as a session variable;
-- `OPENCODE=1` / `AI_AGENT=opencode` detection when the caller is outside the agent tree (for
-  example a Gradle daemon that inherits the client environment);
-- session-first ownership in `store._mine`, so the shared PID cannot expose another session's
-  leases;
-- session-aware guard decisions and labels.
-
-It is a small, upstreamable change; the adapter (shim, plugin, docs) is intentionally separate.
+- Supports native session variables for Claude Code (`CLAUDE_CODE_SESSION_ID`), Codex
+  (`CODEX_SESSION_ID`), OpenCode (`OPENCODE_SESSION_ID`), Antigravity
+  (`ANTIGRAVITY_CONVERSATION_ID`), Cursor (`CURSOR_SESSION_ID`), Gemini (`GEMINI_SESSION_ID`),
+  Hermes (`HERMES_SESSION_ID`), Kiro (`KIRO_SESSION_ID`), and Pi (`PI_SESSION_ID`).
+- Uses session-first ownership in `store._mine`, so agents that share a single parent daemon or
+  server process across conversations never see or steal another conversation's leases.
+- Falls back to process-tree detection for any other agent or shell.
 
 ## Automatic vs manual
 
-Droidlock's own contract is "run the command under a lease":
+`droidlock`'s core contract is "run the command under a lease":
 
 ```sh
 droidlock run --where kind=emulator -- ./gradlew connectedDebugAndroidTest
@@ -99,25 +93,23 @@ droidlock run --where kind=emulator -- ./gradlew connectedDebugAndroidTest
 
 The adapters make that implicit:
 
-- the shim does it for `adb`;
-- the plugin does it for Gradle device tasks and releases on idle.
-
-Without the plugin, use `droidlock run` for Gradle. Without the shim, use `droidlock run` for adb.
-The guard remains the same.
+- the universal `adb` shim does it for `adb` across all agents;
+- native plugins/hooks do it for Gradle, Maestro, and Flutter device tasks and release on idle;
+- any other agent can use the universal `adb` shim automatically and `droidlock run` for builds.
 
 ## State
 
 - `~/.config/droidlock/config.toml`: configuration, mode 0600.
 - `~/.config/droidlock/inventory.toml`: allowed AVDs/devices, mode 0600.
 - `/tmp/droidlock-<uid>`: lease store, private to the user.
-- `~/.local/state/droidlock/`: log, lease-end record and quarantines.
+- `~/.local/state/droidlock/`: log, lease-end record, and quarantines.
 - `~/.local/share/droidlock/bin/adb`: generated guard wrapper.
-- `~/.local/bin/adb`: the OpenCode shim; it delegates to the wrapper.
-- `~/.config/opencode/plugins/droidlock-opencode/`: the plugin, as the installer writes it.
+- `~/.local/bin/adb`: universal `adb` shim; delegates to the wrapper.
+- Per-agent skill/plugin directories (see [agents.md](agents.md)).
 
 ## Security model
 
 The guard is a coordination guardrail, not a sandbox. It protects honest agents and scripts that
-go through the configured paths; it cannot stop absolute-path adb, Android Studio's own deploy,
-a tool that talks to the adb server directly, or a user who stops the emulator. See
+go through the configured paths; it cannot stop absolute-path `adb`, Android Studio's own deploy,
+a tool that talks to the `adb` server directly, or a user who stops the emulator. See
 [limits.md](limits.md).
