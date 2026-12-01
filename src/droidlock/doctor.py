@@ -22,7 +22,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from droidlock import __version__, android, emulator, job, printed
+from droidlock import __version__, agents as agent_registry, android, emulator, job, printed
 from droidlock.config import (
     ANDROID_EMULATOR,
     ANDROID_REMOTE,
@@ -62,8 +62,8 @@ GRADLE_INIT = Path(".gradle/init.d/droidlock-build-slot.gradle")
 GRADLE_BUILD_SLOT = Path(".gradle/droidlock/build-slot.gradle")
 GRADLE_GUARD_INIT = Path(".gradle/init.d/droidlock-gradle-guard.gradle")
 GRADLE_GUARD = Path(".gradle/droidlock/gradle-guard.gradle")
-# The OpenCode integration: the adb shim that acquires the session's lease, and the plugin.
-OPENCODE_SHIM = Path(".local/bin/adb")
+# The agent integrations: the universal adb shim, and the OpenCode plugin.
+AGENT_SHIM = Path(".local/bin/adb")
 OPENCODE_PLUGIN_NAME = "droidlock-opencode"
 OPENCODE_PLUGIN_DIR = Path(".config/opencode/plugins") / OPENCODE_PLUGIN_NAME
 OPENCODE_CONFIG_FILES = (
@@ -73,10 +73,21 @@ OPENCODE_CONFIG_FILES = (
 # The Antigravity integration: native plugin with hooks.json, hook.py, and bundled skill.
 ANTIGRAVITY_PLUGIN_NAME = "droidlock"
 ANTIGRAVITY_PLUGIN_DIR = Path(".gemini/config/plugins") / ANTIGRAVITY_PLUGIN_NAME
-SKILLS = {
-    "claude": Path(".claude/skills/droidlock/SKILL.md"),
-    "codex": Path(".codex/skills/droidlock/SKILL.md"),
-}
+
+
+def _skill_paths() -> dict[str, Path]:
+    """Return one check per saved skill file, named after the first agent that uses it."""
+    found: dict[str, Path] = {}
+    seen: set[Path] = set()
+    for spec in agent_registry.AGENTS:
+        if spec.skill_path is None or spec.skill_path in seen:
+            continue
+        seen.add(spec.skill_path)
+        found[spec.id] = spec.skill_path
+    return found
+
+
+SKILLS = _skill_paths()
 # The kind that the build-slot part asks for.
 BUILD_KIND = "build"
 _MAX_FILE = 1024 * 1024
@@ -139,7 +150,7 @@ def run(shell: Shell) -> list[Check]:
         _guarded("android-sdk", _android, config, config_path, wrapper),
         path_check,
         _guarded("adb-wrapper", _adb_wrapper, wrapper, config),
-        *_opencode(shell.home),
+        *_agent_integrations(shell.home),
         *_antigravity(shell.home),
         *_gradle(shell.home, config, config_path),
         *_gradle_guard(shell.home),
@@ -332,7 +343,7 @@ def _adb_on_path(shell: Shell, config: Config | None) -> tuple[Check, Path | Non
     found = _on_path(shell.path, "adb", executable=False)
     runs = next((each for each in found if os.access(each, os.X_OK)), None)
     wrapper = next((each for each in found if _is_wrapper(each)), None)
-    shim = next((each for each in found if _is_opencode_shim(each)), None)
+    shim = next((each for each in found if _is_agent_shim(each)), None)
     if shim is not None and shim == runs:
         saved = shell.home / ADB_WRAPPER
         if os.path.lexists(saved):
@@ -340,7 +351,7 @@ def _adb_on_path(shell: Shell, config: Config | None) -> tuple[Check, Path | Non
                 Check(
                     name,
                     OK,
-                    f"the adb first on the PATH is the OpenCode shim {shim}, which delegates to"
+                    f"the adb first on the PATH is the universal adb shim {shim}, which delegates to"
                     f" the adb wrapper {saved}",
                 ),
                 saved,
@@ -349,9 +360,9 @@ def _adb_on_path(shell: Shell, config: Config | None) -> tuple[Check, Path | Non
             Check(
                 name,
                 WARN,
-                f"the adb first on the PATH is the OpenCode shim {shim}, but no adb wrapper is"
-                f" saved at {saved}, so each adb call fails",
-                "droidlock admin install-opencode --yes",
+                f"the adb first on the PATH is the universal adb shim {shim}, but no adb wrapper"
+                f" is saved at {saved}, so each adb call fails",
+                "droidlock admin install --yes",
             ),
             None,
         )
@@ -534,17 +545,17 @@ def _skills(home: Path) -> list[Check]:
     return checks
 
 
-def _opencode(home: Path) -> list[Check]:
-    """Check the OpenCode integration: the adb shim, the plugin, and its listing."""
+def _agent_integrations(home: Path) -> list[Check]:
+    """Check the universal adb shim and the OpenCode plugin."""
     checks = []
-    shim = home / OPENCODE_SHIM
+    shim = home / AGENT_SHIM
     checks.append(
         _saved(
-            "opencode-shim",
+            "agent-shim",
             shim,
-            printed.opencode_shim(),
-            "droidlock admin install-opencode --yes",
-            Check("opencode-shim", SKIP, f"{shim} does not exist"),
+            printed.agent_shim(),
+            "droidlock admin install --yes",
+            Check("agent-shim", SKIP, f"{shim} does not exist"),
         )
     )
     directory = home / OPENCODE_PLUGIN_DIR
@@ -558,7 +569,7 @@ def _opencode(home: Path) -> list[Check]:
                 name,
                 path,
                 expected,
-                "droidlock admin install-opencode --yes",
+                "droidlock admin install --only opencode --yes",
                 Check(name, SKIP, f"{path} does not exist"),
             )
         )
@@ -569,7 +580,7 @@ def _opencode(home: Path) -> list[Check]:
 def _antigravity(home: Path) -> list[Check]:
     """Check the Antigravity plugin: manifest, hooks, hook script, and bundled skill."""
     directory = home / ANTIGRAVITY_PLUGIN_DIR
-    fix = "droidlock admin install-antigravity --yes"
+    fix = "droidlock admin install --only antigravity --yes"
     checks = []
     for relative, name, expected in (
         (Path("plugin.json"), "antigravity-plugin", printed.antigravity_plugin_manifest()),
@@ -827,13 +838,13 @@ def _is_wrapper(path: Path) -> bool:
     return head is not None and marker in head.splitlines()[:3]
 
 
-def _is_opencode_shim(path: Path) -> bool:
-    """Whether this file is the adb shim of the OpenCode integration, of this version."""
+def _is_agent_shim(path: Path) -> bool:
+    """Whether this file is the universal adb shim of this version."""
     try:
         text = _read(path)
     except _Unreadable:
         return False
-    return text is not None and text == printed.opencode_shim()
+    return text is not None and text == printed.agent_shim()
 
 
 def _read(path: Path) -> str | None:

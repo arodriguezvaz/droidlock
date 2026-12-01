@@ -9,7 +9,8 @@ description = "Lease shared devices and emulators to parallel coding agents on o
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "Apache-2.0" }
-authors = [{ name = "Evgenii Plokhov" }]
+authors = [{ name = "Andrés Rodríguez Vázquez" }]
+maintainers = [{ name = "Andrés Rodríguez Vázquez" }]
 keywords = ["android", "emulator", "device", "lease", "coding-agent", "worktree", "cli"]
 classifiers = [
     "Development Status :: 4 - Beta",

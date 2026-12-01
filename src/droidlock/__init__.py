@@ -1,6 +1,6 @@
 """Droidlock: lease shared devices, emulators, and build slots to parallel coding agents."""
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 # The version of the lease file format. A droidlock that does not know a field would drop it when
 # it writes the file again, so raise this on any change of the format, also on a new field.

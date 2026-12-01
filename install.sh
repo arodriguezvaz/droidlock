@@ -1,17 +1,17 @@
 #!/bin/sh
-# Install droidlock-opencode from a checkout, or from GitHub, and then the OpenCode integration.
+# Install droidlock from a checkout, or from GitHub, and then the selected agent integrations.
 #
 # From a checkout:
 #     ./install.sh
 # From GitHub, without a checkout:
 #     curl -fsSL https://raw.githubusercontent.com/arodriguezvaz/droidlock/main/install.sh | sh
 #
-# Every argument goes to `droidlock admin install-opencode`, for example --dry-run or --yes. Set
-# DROIDLOCK_REF to a tag or a branch, for example DROIDLOCK_REF=v0.2.0.
+# Every argument goes to `droidlock admin install`, for example --dry-run or --yes. Set
+# DROIDLOCK_REF to a tag or a branch, for example DROIDLOCK_REF=v0.3.0.
 set -eu
 
 REF=${DROIDLOCK_REF:-main}
-DEST=${DROIDLOCK_HOME:-$HOME/.local/share/droidlock-opencode}
+DEST=${DROIDLOCK_HOME:-$HOME/.local/share/droidlock}
 BIN=${DROIDLOCK_BIN_DIR:-$HOME/.local/bin}
 REPOSITORY=${DROIDLOCK_REPOSITORY:-arodriguezvaz/droidlock}
 
@@ -29,7 +29,7 @@ else
         elif command -v wget >/dev/null 2>&1; then
             wget -q "$1" -O "$TMP/source.tar.gz"
         else
-            echo "install.sh: curl or wget is needed to download droidlock-opencode" >&2
+            echo "install.sh: curl or wget is needed to download droidlock" >&2
             exit 1
         fi
     }
@@ -49,8 +49,8 @@ else
         echo "install.sh: cannot download $REF from $REPOSITORY" >&2
         exit 1
     fi
-    # A branch tarball unpacks to droidlock-opencode-<branch>, a tag tarball to
-    # droidlock-opencode-<tag without v>: take the one directory that it made.
+    # A branch tarball unpacks to droidlock-<branch>, a tag tarball to
+    # droidlock-<tag without v>: take the one directory that it made.
     tar -xzf "$TMP/source.tar.gz" -C "$TMP"
     UNPACKED=$(find "$TMP" -mindepth 1 -maxdepth 1 -type d | head -n 1)
     if [ -z "$UNPACKED" ] || [ ! -d "$UNPACKED/src/droidlock" ]; then

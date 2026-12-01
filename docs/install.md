@@ -29,7 +29,7 @@ curl -fsSL https://raw.githubusercontent.com/arodriguezvaz/droidlock/main/instal
 
 `install.sh` downloads the source to `~/.local/share/droidlock` when it does not run from a
 checkout, links `~/.local/bin/droidlock`, and runs `droidlock admin install`. Pin a release with
-`DROIDLOCK_REF=v0.2.0`; change the install directory with `DROIDLOCK_HOME`.
+`DROIDLOCK_REF=v0.3.0`; change the install directory with `DROIDLOCK_HOME`.
 
 The command writes the shared core files plus the selected per-agent integrations:
 
@@ -50,7 +50,8 @@ pass `--overwrite-config`.
 
 | Option | Effect |
 |---|---|
-| `--agents LIST` | comma-separated agent IDs, `auto` (detected), or `all` (all 12 built-in agents) |
+| `--agents LIST` | comma-separated agent IDs, `auto` (detected), `all` (all 12 built-in agents), or `none` |
+| `--only AGENT` | install only one native integration: `opencode` or `antigravity` |
 | `--dry-run` | show the plan and write nothing |
 | `--yes` | apply without asking; required when stdin is not a terminal |
 | `--sdk PATH` | the Android SDK, when it is not `~/Android/Sdk` |
@@ -58,7 +59,7 @@ pass `--overwrite-config`.
 | `--adb PATH` | the `adb` that the wrapper runs, when it is not the `adb` of the SDK |
 | `--no-adb` | skip the two `adb` files |
 | `--no-gradle` | skip the Gradle guard |
-| `--no-plugin` | skip agent plugins |
+| `--no-plugin` | skip agent plugins and skills |
 | `--no-config` | skip the example configuration |
 | `--overwrite-config` | replace an existing configuration with the example, after a backup |
 | `--write-config` | add the OpenCode plugin to the `plugins` array of `opencode.jsonc`, after a backup |
@@ -66,6 +67,8 @@ pass `--overwrite-config`.
 | `--uninstall` | remove the files that the installer writes; keep config, inventory and leases |
 
 The installer finishes with `droidlock admin doctor`, so its output already says what is missing.
+The doctor checks the core files, the universal `adb` shim, the Gradle guard, the installed
+OpenCode/Antigravity plugin files, and every saved agent skill.
 
 ## Agent permissions
 
@@ -120,6 +123,10 @@ start_args = ["-no-window", "-no-audio", "-no-boot-anim", "-gpu", "swiftshader_i
 strict = true
 ```
 
+`[holder] agents` lists the agent process names that `droidlock` recognizes for process-tree
+identity. It is not the same as the 12 integration IDs; add your agent's process name when the
+agent has no session variable and you want it recognized in `status`, `held`, and `log`.
+
 ## Upgrade
 
 ```sh
@@ -134,10 +141,11 @@ changed. The doctor names every saved copy that belongs to another version.
 ## Uninstall
 
 ```sh
-droidlock admin install --uninstall --yes
+droidlock admin install --agents all --uninstall --yes
 ```
 
-This removes the `adb` shim, the wrapper, the Gradle guard, and the installed agent skills/plugins.
+This removes the universal `adb` shim, the wrapper, the Gradle guard, and the installed agent
+skills/plugins. Without `--agents all`, it removes the files of the agents detected in that shell.
 It keeps the configuration, the inventory, and the leases; release leases first with
 `droidlock release --all`, and remove `~/.config/droidlock` by hand when it is no longer needed.
 Delete the `~/.local/bin/droidlock` symlink if you installed it with `install.sh`.
@@ -150,5 +158,6 @@ Every core piece has a command of its own, which the installer uses:
 droidlock admin adb-shim        # print the guard wrapper
 droidlock admin gradle-guard    # print the Gradle init script
 droidlock admin gradle-guard --part
+droidlock agent-guide           # print the agent guide for a custom agent
 droidlock admin doctor          # check what is saved
 ```

@@ -579,8 +579,8 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     install_all_command = admin_commands.add_parser(
         "install",
-        help="install both the OpenCode and Antigravity integrations: the adb shim, the Gradle"
-        " guard, the example configuration, and both plugins; --dry-run shows the plan and"
+        help="install the selected agent integrations: the universal adb shim, the Gradle guard,"
+        " the example configuration, skills, and native plugins; --dry-run shows the plan and"
         " changes nothing",
         allow_abbrev=False,
     )
@@ -627,7 +627,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--no-gradle", action="store_true", help="skip the Gradle guard"
     )
     install_all_command.add_argument(
-        "--no-plugin", action="store_true", help="skip the agent plugins"
+        "--no-plugin", action="store_true", help="skip agent plugins and skills"
     )
     install_all_command.add_argument(
         "--no-config", action="store_true", help="skip the example configuration"
@@ -679,7 +679,7 @@ def _build_parser() -> argparse.ArgumentParser:
         " the SDK"
     )
     install_command.add_argument(
-        "--no-adb", action="store_true", help="skip the adb wrapper and the OpenCode shim"
+        "--no-adb", action="store_true", help="skip the adb wrapper and the adb shim"
     )
     install_command.add_argument(
         "--no-gradle", action="store_true", help="skip the Gradle guard"
@@ -3367,7 +3367,7 @@ def _uninstall_opencode(options: install.Options, args: argparse.Namespace) -> i
     if not args.yes:
         if not _is_terminal():
             raise DroidlockError("standard input is not a terminal: use --yes to remove the files")
-        if not _confirm("remove the OpenCode integration?"):
+        if not _confirm("remove the droidlock integrations?"):
             return 1
     removed = install.uninstall(options)
     if removed:

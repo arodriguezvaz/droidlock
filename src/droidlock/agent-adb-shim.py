@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""OpenCode-aware adb shim.
+"""Universal agent-aware adb shim.
 
-It gives the calling OpenCode session a droidlock lease before a device command, then runs the
-droidlock adb wrapper so that the guard checks the usual rules. A shell outside OpenCode is passed
-through unchanged.
+It detects the calling agent session, gives it a droidlock lease before a device command, then
+runs the droidlock adb wrapper so that the guard checks the usual rules. A shell outside a
+recognized agent session is passed to the wrapper without acquiring a lease.
 """
 
 from __future__ import annotations
@@ -46,7 +46,7 @@ def subcommand(arguments: list[str]) -> str:
 
 
 def fail(message: str, status: int = 75) -> None:
-    print(f"droidlock-opencode: {message}", file=sys.stderr)
+    print(f"droidlock: {message}", file=sys.stderr)
     raise SystemExit(status)
 
 

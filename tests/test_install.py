@@ -32,8 +32,8 @@ def test_an_install_writes_the_files_of_this_droidlock(tmp_path, config_path):
     result = install.plan(options(tmp_path, config_path))
     written = install.apply(result)
     assert len(written) == len(result.changes)
-    shim = tmp_path / doctor.OPENCODE_SHIM
-    assert shim.read_text() == printed.opencode_shim()
+    shim = tmp_path / doctor.AGENT_SHIM
+    assert shim.read_text() == printed.agent_shim()
     assert stat.S_IMODE(shim.stat().st_mode) == 0o755
     wrapper = tmp_path / doctor.ADB_WRAPPER
     assert wrapper.read_text() == printed.adb_shim("/bin/sh")
@@ -82,7 +82,7 @@ def test_uninstall_removes_only_what_it_wrote(tmp_path, config_path):
     removed = install.uninstall(options(tmp_path, config_path))
     assert removed
     for path in (
-        tmp_path / doctor.OPENCODE_SHIM,
+        tmp_path / doctor.AGENT_SHIM,
         tmp_path / doctor.ADB_WRAPPER,
         tmp_path / doctor.GRADLE_GUARD_INIT,
         tmp_path / doctor.GRADLE_GUARD,
@@ -100,7 +100,7 @@ def installed_plugin(home):
 def test_no_adb_and_no_gradle_write_their_parts_only(tmp_path, config_path):
     result = install.plan(options(tmp_path, config_path, adb_files=False, gradle=False))
     paths = {action.path for action in result.actions}
-    assert tmp_path / doctor.OPENCODE_SHIM not in paths
+    assert tmp_path / doctor.AGENT_SHIM not in paths
     assert tmp_path / doctor.ADB_WRAPPER not in paths
     assert tmp_path / doctor.GRADLE_GUARD not in paths
     assert tmp_path / doctor.OPENCODE_PLUGIN_DIR / "index.ts" in paths
@@ -173,12 +173,12 @@ def test_a_dry_run_of_the_command_writes_nothing(capsys, tmp_path, config_path, 
     )
     assert status == 0
     assert "would create" in capsys.readouterr().out
-    assert not (home / doctor.OPENCODE_SHIM).exists()
+    assert not (home / doctor.AGENT_SHIM).exists()
     assert not config_path.exists()
 
 
 def test_the_assets_travel_with_the_package():
-    assert printed.opencode_shim().startswith("#!")
+    assert printed.agent_shim().startswith("#!")
     assert "droidlock-opencode" in printed.opencode_plugin()
     assert json.loads(printed.opencode_plugin_package())["name"] == doctor.OPENCODE_PLUGIN_NAME
     assert "[kinds.emulator]" in printed.opencode_config()

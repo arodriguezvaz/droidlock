@@ -1,5 +1,11 @@
 droidlock
 Copyright 2026 Andrés Rodríguez Vázquez
 
-Licensed under the Apache License, Version 2.0.
-See LICENSE and THIRD_PARTY_NOTICES.md for the full license and notices.
+This distribution includes software developed by Evgenii Plokhov as part of the banksman
+project (https://github.com/Twinsen81/banksman), licensed under the Apache License, Version 2.0.
+
+droidlock is an unofficial downstream distribution based on banksman. It is not affiliated with
+or endorsed by the banksman project. The multi-agent registry, installer, universal adb shim,
+OpenCode plugin, Antigravity plugin, and agent skills are maintained in this repository.
+
+See LICENSE and THIRD_PARTY_NOTICES.md for the full license and attribution.

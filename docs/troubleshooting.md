@@ -32,7 +32,8 @@ The first `adb` on the `PATH` is not the universal `adb` shim, or the shim is no
   `~/.local/share/droidlock/bin/adb`.
 - Put `~/.local/bin` before the SDK's `platform-tools` in `~/.profile` or `~/.bashrc`, then open
   a new shell.
-- `droidlock admin install --yes` restores both files.
+- `droidlock admin install --yes` restores both files. If the doctor reports `agent-shim`, the
+  saved shim is missing or differs from this version.
 
 ## Gradle says "the device tasks of this build are not checked"
 
@@ -44,13 +45,25 @@ The first `adb` on the `PATH` is not the universal `adb` shim, or the shim is no
 
 ## An agent plugin does not load
 
-- `droidlock admin doctor` reports `opencode-plugin` or `antigravity-plugin` when the saved copy
-  differs from this version.
+- `droidlock admin doctor` reports `agent-shim`, `opencode-plugin`, `opencode-plugin-package`, or
+  the Antigravity checks (`antigravity-plugin`, `antigravity-hooks`, `antigravity-hook`,
+  `antigravity-skill`) when a saved copy differs from this version.
 - For OpenCode: the plugin is discovered from `~/.config/opencode/plugins/droidlock-opencode`.
-  Restart the service once after changing plugin files: `opencode service restart`.
-- For Antigravity: the plugin lives in `~/.gemini/config/plugins/droidlock/`.
+  Restart the service once after changing plugin files: `opencode service restart`. Reinstall it
+  with `droidlock admin install --only opencode --yes`.
+- For Antigravity: the plugin lives in `~/.gemini/config/plugins/droidlock/`. Reinstall it with
+  `droidlock admin install --only antigravity --yes`.
 - The universal `adb` shim does not depend on any plugin: `adb` keeps working even if a plugin
   fails to load. Gradle then needs `droidlock run --where kind=emulator -- ./gradlew ...`.
+
+## The Antigravity hook does not run
+
+- Check that the plugin directory is `~/.gemini/config/plugins/droidlock/` and that
+  `hooks.json` and `hook.py` are present and executable.
+- Run `droidlock admin doctor` and look for the `antigravity-*` checks.
+- Reinstall with `droidlock admin install --only antigravity --yes`, then restart Antigravity.
+- The hook denies `droidlock admin`, `adb emu kill`, and `adb kill-server` by design. Run those
+  from a normal terminal, not from the agent.
 
 ## A lease seems stuck
 

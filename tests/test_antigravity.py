@@ -53,7 +53,7 @@ def _load_file_module(filename, module_name):
     return mod
 
 
-_shim = _load_file_module("opencode-adb-shim.py", "opencode_adb_shim")
+_shim = _load_file_module("agent-adb-shim.py", "agent_adb_shim")
 _hook = _load_file_module("antigravity-hook.py", "antigravity_hook")
 
 

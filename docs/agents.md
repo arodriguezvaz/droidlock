@@ -1,6 +1,13 @@
 # Supported Agents (`droidlock`)
 
-`droidlock` coordinates shared Android emulators and devices across **any coding agent**. It ships with built-in auto-detection and dedicated integrations for 12 popular coding agents, plus a universal `adb` shim and CLI (`droidlock run`) that work with any other agent or automation tool.
+`droidlock` coordinates shared Android emulators and devices across parallel sessions and different coding agents. It ships with built-in auto-detection and dedicated integrations for 12 popular coding agents, plus a universal `adb` shim and CLI (`droidlock run`) that work with any other agent or automation tool.
+
+The 12 integrations use three mechanisms:
+
+- **10 agents get a `SKILL.md`** that teaches the agent how to use `droidlock`.
+- **OpenCode and Antigravity get native plugins**: a TypeScript plugin for OpenCode, and a plugin
+  with `PreToolUse` / `Stop` hooks plus a bundled skill for Antigravity.
+- **Every selected agent gets the universal `adb` shim**, unless `--no-adb` is passed.
 
 ## Interactive & CLI Selection
 
@@ -47,17 +54,22 @@ Legacy single-agent commands remain available:
 | `jetbrains` | JetBrains IDEs (Copilot) | `~/.config/JetBrains` or `~/.config/github-copilot` | `~/.copilot/skills/droidlock/SKILL.md` | process |
 | `pi` | Pi | `~/.pi/agent`, `~/.pi` or `pi` | `~/.pi/agent/skills/droidlock/SKILL.md` | `PI_SESSION_ID` / process |
 
+See [opencode.md](opencode.md) and [antigravity.md](antigravity.md) for the native integrations.
+
 All agents share:
 - `~/.local/share/droidlock/bin/adb` (`droidlock` `adb` guard wrapper)
 - `~/.local/bin/adb` (universal `adb` shim)
 - `~/.gradle/init.d/droidlock-gradle-guard.gradle` and `~/.gradle/droidlock/gradle-guard.gradle`
 - `~/.config/droidlock/config.toml` (never overwritten unless `--overwrite-config` is passed)
 
+`droidlock admin doctor` compares every saved skill and plugin with the version that `droidlock`
+prints, so a stale integration is reported after an upgrade.
+
 ## Using `droidlock` with Any Other Agent
 
-Even if your coding agent is not in the table above, `droidlock` still works out of the box:
+Even if your coding agent is not in the table above, `droidlock` still works:
 
-1. **Universal `adb` shim**: any agent that invokes `adb` from `PATH` goes through `~/.local/bin/adb`, which acquires or adopts a lease for that agent's process/session and enforces the `adb` guard.
+1. **Universal `adb` shim**: every agent that invokes `adb` from `PATH` goes through `~/.local/bin/adb`. For the sessions it recognizes, the shim acquires or adopts a lease and then enforces the `adb` guard. A session without a recognized variable still goes through the guard wrapper, but it does not acquire a lease automatically; use `droidlock run` or `droidlock acquire` for device work.
 2. **Explicit lease wrapping**: any agent, shell, or CI script can run Gradle, Maestro, Flutter, React Native, or `adb` commands under a lease with:
    ```sh
    droidlock run --where kind=emulator -- ./gradlew connectedDebugAndroidTest

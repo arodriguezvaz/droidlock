@@ -12,8 +12,8 @@ from droidlock.errors import DroidlockError
 
 
 def _load_shim():
-    src = Path(__file__).parent.parent / "src" / "droidlock" / "opencode-adb-shim.py"
-    spec = importlib.util.spec_from_file_location("opencode_adb_shim_multi", src)
+    src = Path(__file__).parent.parent / "src" / "droidlock" / "agent-adb-shim.py"
+    spec = importlib.util.spec_from_file_location("agent_adb_shim_multi", src)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod

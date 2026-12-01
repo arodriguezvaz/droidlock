@@ -16,6 +16,14 @@ Agent hooks and permissions can deny the most common absolute paths and destruct
 determined process running as the same user can still bypass a wrapper. If you need a hard
 boundary, run agents under a separate user account or use a port-level `adb` broker.
 
+## Agents without a recognized session
+
+The universal `adb` shim is installed for every selected agent, but it acquires a lease
+automatically only when it recognizes the agent session: OpenCode, Antigravity, Claude Code,
+Codex, Gemini, Cursor, Kiro, Pi, or Hermes. For any other agent, run device work under
+`droidlock run`, or acquire a lease explicitly with `droidlock acquire`. The shim still delegates
+to the guard, but the guard needs a lease before a device command is allowed.
+
 ## Android Studio
 
 The shim can adopt an AVD that Android Studio started (`unmanaged = "grant"`), but Android Studio
@@ -46,12 +54,13 @@ release hook runs, a lease can hold an AVD until the timeout or until you run
 
 ## Plugin loading
 
-Agent plugin loaders (such as OpenCode's) may cache a failed load. The universal `adb` shim is
-independent of any plugin, so `adb` stays gated. If Gradle automation stops working in OpenCode,
-restart it once:
+Agent plugin loaders (such as OpenCode's or Antigravity's) may cache a failed load. The universal
+`adb` shim is independent of any plugin, so `adb` stays gated. If Gradle or device automation stops
+working, reinstall the plugin and restart the agent:
 
 ```sh
-opencode service restart
+droidlock admin install --only opencode --yes    # or --only antigravity
+opencode service restart                          # for OpenCode
 ```
 
 Then check `droidlock status` and `droidlock admin doctor`.
@@ -66,7 +75,8 @@ the generated files to save again.
 
 The guard fails open when it cannot decide, because a guard that blocks every device is worse
 than a short time without protection. If `droidlock` cannot start, the `adb` wrapper runs the saved
-`adb` and says the call is not checked. The Gradle guard behaves the same way.
+`adb` and says the call is not checked. The Gradle guard behaves the same way. The Antigravity hook
+is stricter for device commands: if it recognizes one and cannot acquire a lease, it denies it.
 
 ## Secrets and personal data
 

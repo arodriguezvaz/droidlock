@@ -21,14 +21,15 @@ cannot tell sessions apart. `droidlock` handles this natively:
 
 ## Components
 
-1. **Installer** (`droidlock admin install --agents opencode` or legacy
+1. **Installer** (`droidlock admin install --only opencode` or legacy
    `droidlock admin install-opencode`): writes the `adb` wrapper, the universal `adb` shim, the
    Gradle guard, the example configuration, and the OpenCode plugin from the copies in the package,
    so `droidlock admin doctor` can check them.
-2. **Universal `adb` shim** (`src/droidlock/opencode-adb-shim.py` -> `~/.local/bin/adb`): reads
+2. **Universal `adb` shim** (`src/droidlock/agent-adb-shim.py` -> `~/.local/bin/adb`): reads
    `OPENCODE_SESSION_ID`, adopts the session's lease with `droidlock held`, or asks for one with
    `droidlock acquire --where kind=emulator --start`, and then runs the `droidlock` `adb` wrapper
-   so the normal guard applies. Outside an agent it passes through unchanged.
+   so the normal guard applies. Outside a recognized agent session it delegates to the wrapper
+   without acquiring a lease.
 3. **Plugin** (`src/droidlock/opencode-plugin.ts`): OpenCode's shell hook does not receive the
    session id, so the plugin uses `tool.execute.before`, which does, and rewrites Gradle device
    commands with `DROIDLOCK_LEASE` and `ANDROID_SERIAL`. It releases the session's lease on

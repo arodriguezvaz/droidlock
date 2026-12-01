@@ -1,6 +1,6 @@
 """The files that droidlock prints for the operator to save: the adb wrapper, the Gradle
-scripts of the build slots and of the adb guard, the guide for agents, and the OpenCode
-integration.
+scripts of the build slots and of the adb guard, the guide for agents, and the agent
+integrations.
 
 `droidlock admin doctor` compares the saved copies with this text. A comparison of the content
 needs no version stamp in the files, and every development install has the same version.
@@ -28,9 +28,9 @@ ADB_SHIM_PATH = "@ADB@"
 # The guide for agents, in the format of a skill, and the text in it that becomes the version.
 AGENT_GUIDE = "agent-guide.md"
 AGENT_GUIDE_VERSION = "@VERSION@"
-# The OpenCode integration: the example configuration, the adb shim, and the plugin package.
+# The agent integrations: the example configuration, the universal adb shim, and the plugins.
 OPENCODE_CONFIG = "opencode-config.toml"
-OPENCODE_ADB_SHIM = "opencode-adb-shim.py"
+AGENT_ADB_SHIM = "agent-adb-shim.py"
 OPENCODE_PLUGIN = "opencode-plugin.ts"
 OPENCODE_PLUGIN_PACKAGE = "opencode-plugin.json"
 # The Antigravity integration: the plugin manifest, hooks configuration, and hook script.
@@ -88,9 +88,9 @@ def opencode_config() -> str:
     return _text(OPENCODE_CONFIG)
 
 
-def opencode_shim() -> str:
-    """Return the OpenCode-aware adb shim, which acquires the session's lease."""
-    return _text(OPENCODE_ADB_SHIM)
+def agent_shim() -> str:
+    """Return the universal adb shim, which acquires or adopts the agent session's lease."""
+    return _text(AGENT_ADB_SHIM)
 
 
 def opencode_plugin() -> str:

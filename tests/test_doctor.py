@@ -149,7 +149,7 @@ def test_a_complete_setup_passes(
         "android-sdk": "ok",
         "adb-path": "ok",
         "adb-wrapper": "ok",
-        "opencode-shim": "skip",
+        "agent-shim": "skip",
         "opencode-plugin": "skip",
         "opencode-plugin-package": "skip",
         "opencode-config": "skip",
@@ -162,7 +162,13 @@ def test_a_complete_setup_passes(
         "gradle-guard-init": "ok",
         "gradle-guard": "ok",
         "skill:claude": "ok",
+        "skill:cursor": "skip",
         "skill:codex": "skip",
+        "skill:hermes": "skip",
+        "skill:gemini": "skip",
+        "skill:kiro": "skip",
+        "skill:vscode": "skip",
+        "skill:pi": "skip",
         "state-dir": "ok",
         "quarantine-dir": "ok",
         "log": "ok",
@@ -660,8 +666,8 @@ def test_a_crontab_that_cannot_be_read_matters_only_with_a_timeout(
 
 
 def save_opencode(home, plugin=True, listed=True):
-    save(home / doctor.OPENCODE_SHIM, printed.opencode_shim())
-    (home / doctor.OPENCODE_SHIM).chmod(0o755)
+    save(home / doctor.AGENT_SHIM, printed.agent_shim())
+    (home / doctor.AGENT_SHIM).chmod(0o755)
     if plugin:
         save(home / doctor.OPENCODE_PLUGIN_DIR / "index.ts", printed.opencode_plugin())
         save(home / doctor.OPENCODE_PLUGIN_DIR / "package.json", printed.opencode_plugin_package())
@@ -672,7 +678,7 @@ def save_opencode(home, plugin=True, listed=True):
         )
 
 
-def test_the_opencode_shim_and_plugin_pass(
+def test_the_agent_shim_and_opencode_plugin_pass(
     capsys, home, sdk, tmp_path, monkeypatch, droidlock_bin, config_path
 ):
     configure(config_path, sdk=sdk)
@@ -680,17 +686,17 @@ def test_the_opencode_shim_and_plugin_pass(
     save_opencode(home)
     set_path(
         monkeypatch,
-        home / doctor.OPENCODE_SHIM.parent,
+        home / doctor.AGENT_SHIM.parent,
         sdk / "platform-tools",
         droidlock_bin,
     )
     found = checks(capsys)
-    assert statuses(found)["opencode-shim"] == "ok"
+    assert statuses(found)["agent-shim"] == "ok"
     assert statuses(found)["opencode-plugin"] == "ok"
     assert statuses(found)["opencode-plugin-package"] == "ok"
     assert statuses(found)["opencode-config"] == "ok"
     assert statuses(found)["adb-path"] == "ok"
-    assert found["adb-path"]["detail"].startswith("the adb first on the PATH is the OpenCode shim")
+    assert found["adb-path"]["detail"].startswith("the adb first on the PATH is the universal adb shim")
 
 
 def test_a_stale_opencode_plugin_fails(capsys, home):
@@ -698,7 +704,7 @@ def test_a_stale_opencode_plugin_fails(capsys, home):
     (home / doctor.OPENCODE_PLUGIN_DIR / "index.ts").write_text("// old\n")
     found = checks(capsys, status=1)
     assert statuses(found)["opencode-plugin"] == "fail"
-    assert "install-opencode" in found["opencode-plugin"]["fix"]
+    assert "install --only opencode" in found["opencode-plugin"]["fix"]
 
 
 def test_an_opencode_plugin_that_is_not_listed_is_discovered(capsys, home):
@@ -708,12 +714,12 @@ def test_an_opencode_plugin_that_is_not_listed_is_discovered(capsys, home):
     assert "discovers" in found["opencode-config"]["detail"]
 
 
-def test_an_opencode_shim_without_the_wrapper_is_a_warning(
+def test_an_agent_shim_without_the_wrapper_is_a_warning(
     capsys, home, sdk, tmp_path, monkeypatch
 ):
-    save(home / doctor.OPENCODE_SHIM, printed.opencode_shim())
-    (home / doctor.OPENCODE_SHIM).chmod(0o755)
-    set_path(monkeypatch, home / doctor.OPENCODE_SHIM.parent, sdk / "platform-tools")
+    save(home / doctor.AGENT_SHIM, printed.agent_shim())
+    (home / doctor.AGENT_SHIM).chmod(0o755)
+    set_path(monkeypatch, home / doctor.AGENT_SHIM.parent, sdk / "platform-tools")
     found = checks(capsys)
     assert statuses(found)["adb-path"] == "warn"
-    assert statuses(found)["opencode-shim"] == "ok"
+    assert statuses(found)["agent-shim"] == "ok"

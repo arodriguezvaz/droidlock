@@ -1,5 +1,5 @@
 #!/bin/sh
-# Run the droidlock-opencode fork from this checkout, without a virtualenv.
+# Run droidlock from this checkout, without a virtualenv.
 # The package has no runtime dependencies outside the Python standard library.
 SELF=$0
 while [ -L "$SELF" ]; do

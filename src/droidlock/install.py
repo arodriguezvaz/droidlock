@@ -1,12 +1,12 @@
-"""Install the OpenCode integration: the two adb wrappers, the Gradle guard, the configuration,
-and the plugin, from the copies in this package.
+"""Install the selected agent integrations: the two adb files, the Gradle guard, the
+configuration, the agent skills, and the native plugins, from the copies in this package.
 
 Every file comes from `printed`, so the installer, `droidlock admin doctor` and the tests compare
 the same content. It writes a file only when its content differs, keeps a backup of a file that it
 replaces, and never overwrites the configuration or the inventory.
 
-The OpenCode plugin is a directory with two files. Writing it here instead of publishing it to
-npm keeps the install in one tool, and the doctor detects a copy from another version.
+The OpenCode and Antigravity plugins are directories written here instead of published to a
+registry, so the install stays in one tool and the doctor detects a copy from another version.
 """
 
 from __future__ import annotations
@@ -28,13 +28,13 @@ from droidlock import android, printed
 from droidlock.config import Android, default_config_path
 from droidlock.doctor import (
     ADB_WRAPPER,
+    AGENT_SHIM,
     ANTIGRAVITY_PLUGIN_DIR,
     GRADLE_GUARD,
     GRADLE_GUARD_INIT,
     OPENCODE_CONFIG_FILES,
     OPENCODE_PLUGIN_DIR,
     OPENCODE_PLUGIN_NAME,
-    OPENCODE_SHIM,
 )
 from droidlock.errors import DroidlockError
 
@@ -111,12 +111,12 @@ def plan(options: Options) -> Plan:
             _action(options.target(ADB_WRAPPER), printed.adb_shim(adb), EXECUTABLE)
         )
         result.actions.append(
-            _action(options.target(OPENCODE_SHIM), printed.opencode_shim(), EXECUTABLE)
+            _action(options.target(AGENT_SHIM), printed.agent_shim(), EXECUTABLE)
         )
         result.notes.append(f"the adb wrapper runs {adb}")
-        if not _first_on_path(options.target(OPENCODE_SHIM).parent, adb):
+        if not _first_on_path(options.target(AGENT_SHIM).parent, adb):
             result.notes.append(
-                f"{options.target(OPENCODE_SHIM).parent} is not before the Android SDK on the"
+                f"{options.target(AGENT_SHIM).parent} is not before the Android SDK on the"
                 " PATH of this shell: add it to ~/.profile or ~/.bashrc, before the SDK's"
                 " platform-tools"
             )
@@ -178,7 +178,7 @@ def apply(result: Plan) -> list[Action]:
 
 def _managed_paths(options: Options) -> list[Path]:
     paths = [
-        OPENCODE_SHIM,
+        AGENT_SHIM,
         ADB_WRAPPER,
         GRADLE_GUARD_INIT,
         GRADLE_GUARD,
@@ -304,7 +304,7 @@ def _adb(options: Options, result: Plan) -> str | None:
     if found is not None:
         resolved = Path(found).resolve()
         if resolved not in {
-            options.target(OPENCODE_SHIM).resolve(),
+            options.target(AGENT_SHIM).resolve(),
             options.target(ADB_WRAPPER).resolve(),
         }:
             return found

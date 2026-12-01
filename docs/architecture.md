@@ -11,10 +11,10 @@ across any coding agent running on the same machine.
 | Core engine | `src/droidlock` | Leases, multi-agent session identity, guards, discovery, reaper |
 | `droidlock` launcher | `bin/droidlock` | Runs `droidlock` from the checkout, standard library only |
 | Installer | `droidlock admin install` | Auto-detects agents and writes shared guards, skills, and plugins |
-| Universal `adb` shim | `src/droidlock/opencode-adb-shim.py` -> `~/.local/bin/adb` | Detects the active agent session, adopts/acquires a lease, then runs the `droidlock` `adb` wrapper |
+| Universal `adb` shim | `src/droidlock/agent-adb-shim.py` -> `~/.local/bin/adb` | Detects a recognized agent session, adopts/acquires a lease, then runs the `droidlock` `adb` wrapper |
 | `droidlock` `adb` wrapper | generated: `~/.local/share/droidlock/bin/adb` | The guard: permits or refuses an `adb` call |
 | Native plugins & hooks | OpenCode (`opencode-plugin.ts`), Antigravity (`antigravity-hook.py`) | Rewrite Gradle/Maestro/Flutter device commands with the lease/serial and release on idle/stop |
-| Agent skills | `src/droidlock/agent-guide.md` -> per-agent `SKILL.md` | Teaches any coding agent how to use `droidlock` |
+| Agent skills | `src/droidlock/agent-guide.md` -> per-agent `SKILL.md` | Teaches the agents that use skills how to use `droidlock`; OpenCode and Antigravity use their plugins |
 | Gradle guard | `~/.gradle/init.d` + `~/.gradle/droidlock` | Checks `install*`/`uninstall*`/`connected*` tasks against leases |
 | Config & inventory | `~/.config/droidlock/` | Which AVDs agents may use, timeouts, strict mode |
 
@@ -81,7 +81,11 @@ droidlock Gradle guard
   Hermes (`HERMES_SESSION_ID`), Kiro (`KIRO_SESSION_ID`), and Pi (`PI_SESSION_ID`).
 - Uses session-first ownership in `store._mine`, so agents that share a single parent daemon or
   server process across conversations never see or steal another conversation's leases.
-- Falls back to process-tree detection for any other agent or shell.
+- Falls back to process-tree detection for agents without a session variable, such as VS Code,
+  GitHub Copilot CLI, or JetBrains IDEs, when their process name is listed under `[holder] agents`.
+
+The universal shim auto-acquires a lease only when it recognizes one of those session variables or
+agent environments. Other agents and scripts should use `droidlock run` or `droidlock acquire`.
 
 ## Automatic vs manual
 
@@ -93,9 +97,10 @@ droidlock run --where kind=emulator -- ./gradlew connectedDebugAndroidTest
 
 The adapters make that implicit:
 
-- the universal `adb` shim does it for `adb` across all agents;
+- the universal `adb` shim does it for `adb` when the agent exposes a recognized session;
 - native plugins/hooks do it for Gradle, Maestro, and Flutter device tasks and release on idle;
-- any other agent can use the universal `adb` shim automatically and `droidlock run` for builds.
+- any other agent can use `droidlock run` for builds and `droidlock run`/`droidlock acquire` for
+  device work; the shim still guards `adb` and requires a lease.
 
 ## State
 

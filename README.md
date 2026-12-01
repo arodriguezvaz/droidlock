@@ -9,16 +9,16 @@
 
 When multiple coding agents or parallel sessions run Android builds and tests on the same machine, they collide over `adb`, install conflicting APKs on the same emulator, or kill each other's AVDs.
 
-`droidlock` solves this for **any coding agent**:
+`droidlock` solves this for parallel sessions and cross-agent work:
 - **Session-level isolation** across parallel sessions of the same agent or different agents running side by side.
-- A **universal `adb` shim** (`~/.local/bin/adb`) that automatically detects the active agent session, acquires or adopts its lease, and delegates to the `droidlock` `adb` guard.
+- A **universal `adb` shim** (`~/.local/bin/adb`) that detects the active agent session when the agent exposes a recognized session variable, acquires or adopts its lease, and delegates to the `droidlock` `adb` guard.
 - **Native plugins & hooks** for OpenCode and Antigravity (covering `./gradlew` device tasks, Maestro, Flutter, React Native, Expo, and automatic lease release on turn end).
-- **Agent skills (`SKILL.md`)** for 12 popular coding agents, plus `droidlock run` for any other agent or custom workflow.
+- **Agent skills (`SKILL.md`)** for 10 popular coding agents, plus native plugins for OpenCode and Antigravity, and `droidlock run` for any other agent or custom workflow.
 - An **interactive installer** that auto-detects which agents you have installed and lets you pick which ones to configure.
 
 ## Supported Agents
 
-`droidlock` works with **any coding agent** via the universal `adb` shim and `droidlock run`. It includes built-in auto-detection and tailored integration for 12 popular agents:
+`droidlock` includes built-in auto-detection and tailored integration for 12 popular agents. The universal `adb` shim is installed for every agent; it auto-acquires leases for recognized sessions, and any other agent or script can use `droidlock run`:
 
 | Agent | Auto-detected via | What `droidlock` installs |
 |---|---|---|
@@ -34,7 +34,7 @@ When multiple coding agents or parallel sessions run Android builds and tests on
 | **GitHub Copilot CLI** | `~/.copilot` / `copilot` | `SKILL.md` + universal `adb` shim |
 | **JetBrains IDEs (Copilot)** | `~/.config/JetBrains` / `~/.config/github-copilot` | `SKILL.md` + universal `adb` shim |
 | **Pi** | `~/.pi/agent` / `pi` | `SKILL.md` + universal `adb` shim |
-| **Any other agent** | Universal `adb` shim / CLI | Works out of the box via `~/.local/bin/adb` and `droidlock run` |
+| **Any other agent** | Universal `adb` shim / CLI | Shim installed; use `droidlock run` for device work |
 
 See [docs/agents.md](docs/agents.md) for full details per agent and how to use `droidlock` with any other agent.
 
@@ -72,7 +72,7 @@ Agent session B ── adb ... ────────> universal adb shim ─�
 ```
 
 - **Lease**: an exclusive, temporary reservation for one AVD (owner, agent, session, serial, expiry).
-- **Universal `adb` shim**: detects the active agent session, adopts or acquires a lease, and delegates to the `droidlock` `adb` wrapper. Outside an agent, it passes through unchanged.
+- **Universal `adb` shim**: detects the active agent session when the agent exposes a recognized session variable, adopts or acquires a lease, and delegates to the `droidlock` `adb` wrapper. Outside a recognized session it delegates to the wrapper without acquiring a lease.
 - **Plugins & hooks**: rewrite Gradle / Maestro / Flutter device commands with `DROIDLOCK_LEASE` and `ANDROID_SERIAL`, block `adb emu kill` / `adb kill-server` / `droidlock admin`, and release the lease on idle/stop without stopping the AVD.
 - **Any agent via CLI**: any agent or script can also wrap commands explicitly with `droidlock run --where kind=emulator -- <command>`.
 
@@ -87,17 +87,28 @@ This is a guardrail, not a sandbox: absolute-path `adb`, Android Studio's own de
 - [docs/troubleshooting.md](docs/troubleshooting.md) — “held by”, plugin, Gradle, and lease issues.
 - [docs/architecture.md](docs/architecture.md) — components, request flows, and state.
 - [docs/opencode.md](docs/opencode.md) — OpenCode-specific integration details.
+- [docs/antigravity.md](docs/antigravity.md) — Antigravity-specific integration details.
 - [docs/limits.md](docs/limits.md) — what the guard does not cover.
+- [docs/PROJECTS.md](docs/PROJECTS.md) — using droidlock from a project.
+- [docs/DESIGN.md](docs/DESIGN.md) — engine design and behavior.
 
-## License
+## Upstream and license
 
-`droidlock` is licensed under the **Apache License 2.0**. See [LICENSE](LICENSE), [NOTICE](NOTICE), and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+`droidlock` is an unofficial downstream distribution based on [banksman](https://github.com/Twinsen81/banksman)
+(Apache-2.0), developed by Evgenii Plokhov and contributors. It is not affiliated with or endorsed
+by the banksman project. The upstream snapshots are [docs/upstream-README.md](docs/upstream-README.md)
+and [docs/upstream-CHANGELOG.md](docs/upstream-CHANGELOG.md); the attribution is in [NOTICE](NOTICE)
+and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+`droidlock` is licensed under the **Apache License 2.0**. See [LICENSE](LICENSE).
 
 ---
 
 ## Resumen en español
 
-`droidlock` es un gestor multi-agente de emuladores y dispositivos Android (Apache-2.0) compatible con **cualquier agente de código**. Garantiza un emulador Android exclusivo por sesión de agente sin que varios agentes peleen por `adb` o Gradle.
+`droidlock` es un gestor multi-agente de emuladores y dispositivos Android (Apache-2.0), basado en
+[banksman](https://github.com/Twinsen81/banksman). Garantiza un emulador Android exclusivo por sesión
+de agente sin que varios agentes peleen por `adb` o Gradle.
 
 ```sh
 ./install.sh              # selector interactivo de agentes detectados
@@ -106,4 +117,9 @@ droidlock admin discover --all --yes
 droidlock admin doctor
 ```
 
-Incluye detección automática e integración para **Claude Code, Cursor, Codex CLI, OpenCode, Hermes Agent, Gemini CLI, Antigravity, Kiro, VS Code (Copilot Chat), GitHub Copilot CLI, JetBrains IDEs y Pi**, y funciona con **cualquier otro agente** mediante el shim universal de `adb` y `droidlock run`. Es un guardrail, no un sandbox. Licencia Apache-2.0.
+Incluye detección automática e integración para **Claude Code, Cursor, Codex CLI, OpenCode, Hermes Agent,
+Gemini CLI, Antigravity, Kiro, VS Code (Copilot Chat), GitHub Copilot CLI, JetBrains IDEs y Pi**:
+10 agentes usan `SKILL.md`, y OpenCode y Antigravity usan plugins nativos. El shim universal de `adb`
+se instala para todos y auto-adquiere leases para las sesiones reconocidas; cualquier otro agente o
+script puede usar `droidlock run`. Es un guardrail, no un sandbox. Licencia Apache-2.0 con atribución
+a banksman en [NOTICE](NOTICE) y [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

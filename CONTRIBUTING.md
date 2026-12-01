@@ -124,7 +124,9 @@ the tag is not on `main`, when the tag and the version of the package differ, or
    and save again the files that it names.
 
 PyPI accepts the release because the project has a trusted publisher for this repository, the
-workflow `release.yml`, and the environment `pypi`. No token is stored.
+workflow `release.yml`, and the environment `pypi`. No token is stored. Before the first release,
+create the `droidlock` project on PyPI and configure that trusted publisher; otherwise the PyPI job
+fails and the GitHub release is not created.
 
 ## Code of Conduct
 
