@@ -823,8 +823,11 @@ def take_back(
             remove(kind, settings, handle, run=run)
         except DroidlockError as exc:
             return str(exc)
-    with changing_sessions(kind, clock) as sessions:
-        sessions.pop(handle, None)
+    try:
+        with changing_sessions(kind, clock) as sessions:
+            sessions.pop(handle, None)
+    except RemoteError as exc:
+        return str(exc)
     return None
 
 

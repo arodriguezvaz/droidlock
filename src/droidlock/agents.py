@@ -165,8 +165,15 @@ def parse_agent_selection(value: str, detected: Sequence[DetectedAgent]) -> tupl
 
 
 def _read_key(fd: int) -> str:
+    import select
+
     ch = os.read(fd, 1)
+    if not ch:
+        return "EOF"
     if ch == b"\x1b":
+        ready, _, _ = select.select([fd], [], [], 0.05)
+        if not ready:
+            return "ESC"
         nxt = os.read(fd, 2)
         if nxt == b"[A":
             return "UP"
@@ -238,7 +245,7 @@ def select_agents_interactive(detected: Sequence[DetectedAgent]) -> tuple[str, .
                 selected = [turn_on] * total
             elif key == "ENTER":
                 break
-            elif key in ("QUIT", "ESC"):
+            elif key in ("QUIT", "ESC", "EOF"):
                 raise KeyboardInterrupt
             render()
     finally:

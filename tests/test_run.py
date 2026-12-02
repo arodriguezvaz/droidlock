@@ -523,7 +523,7 @@ def test_the_leader_forwards_a_signal_to_the_command(tmp_path):
 @pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash for job control")
 def test_ctrl_z_stops_the_job_and_fg_continues_the_command(state_dir):
     lease = lease_on(state_dir)
-    env = {**os.environ, "PYTHONPATH": SRC, "PS1": "$ "}
+    env = {**os.environ, "PYTHONPATH": SRC, "PS1": "$ ", "LC_ALL": "C"}
     pid, terminal = pty.fork()
     if pid == 0:
         try:

@@ -63,7 +63,14 @@ from droidlock.discovery import (
 )
 from droidlock.errors import DroidlockError
 from droidlock.history import EVENTS, GUARD, Event, History, LogError
-from droidlock.identity import agent_session, find_agent, find_holder, session_of
+from droidlock.identity import (
+    agent_session,
+    find_agent,
+    find_holder,
+    is_session_only,
+    session_from_env,
+    session_of,
+)
 from droidlock.inventory import (
     PATTERN_RULE,
     TAG_RULE,
@@ -1491,7 +1498,7 @@ def _cmd_held(args: argparse.Namespace) -> int:
     config = load_config()
     store, _ = _reaped_store(config)
     owner, session = _owner_process(config, args.owner_pid)
-    if owner is None:
+    if owner is None and not is_session_only(session):
         raise DroidlockError("held needs the agent process, and none was found: pass --owner-pid")
     # The leases of one holding are next to each other, and the holdings with a label first.
     leases = sorted(
@@ -1505,7 +1512,7 @@ def _cmd_held(args: argparse.Namespace) -> int:
         calls = _guard_calls(
             owner,
             store.system.wall_clock(),
-            None if session is None else session.session_id,
+            session,
             by_session=args.owner_pid is None,
         )
     except (LogError, OSError) as exc:
@@ -1521,8 +1528,13 @@ def _cmd_held(args: argparse.Namespace) -> int:
             }
         )
         return 0
+    who = (
+        f"Session {session.agent}:{session.session_id}"
+        if owner is None and session is not None
+        else f"Process {owner}"
+    )
     if not leases:
-        print(f"Process {owner} holds no lease.")
+        print(f"{who} holds no lease.")
     else:
         _print_held(leases)
     window = f"{GUARD_WINDOW // 60} minutes"
@@ -1530,10 +1542,10 @@ def _cmd_held(args: argparse.Namespace) -> int:
     if calls is None:
         print(clean(f"note: the log cannot be read, so the guard events are not shown: {problem}"))
     elif not calls:
-        print(f"No refused or warned adb calls of process {owner} in the last {window}.")
+        print(f"No refused or warned adb calls of {who.lower()} in the last {window}.")
     else:
         print(
-            f"The adb guard refused or warned about these adb calls of process {owner} in the last"
+            f"The adb guard refused or warned about these adb calls of {who.lower()} in the last"
             f" {window}. A refused call did not run: do not run it again, and use a device of your"
             " own holding."
         )
@@ -1576,7 +1588,7 @@ GUARD_WINDOW = 15 * 60
 
 
 def _guard_calls(
-    owner: int, now: float, session: str | None, *, by_session: bool = True
+    owner: int | None, now: float, session: Session | None, *, by_session: bool = True
 ) -> list[list[Event]]:
     """Return the guard events of an agent process from the last GUARD_WINDOW, in groups.
 
@@ -1585,13 +1597,25 @@ def _guard_calls(
     session counts only when it is `session`, the session of the agent process.
     """
     since = now - GUARD_WINDOW
+    session_id = None if session is None else session.session_id
     return console.groups(
         [
             event
             for event in History(default_log_path()).tail(GUARD)
             if event.at >= since
-            and event.owner_pid == owner
-            and (not by_session or event.session is None or event.session == session)
+            and (
+                (
+                    owner is None
+                    and session is not None
+                    and event.agent == session.agent
+                    and event.session == session.session_id
+                )
+                or (
+                    owner is not None
+                    and event.owner_pid == owner
+                    and (not by_session or event.session is None or event.session == session_id)
+                )
+            )
         ]
     )
 
@@ -2052,14 +2076,13 @@ def _acquire(
     # Also when the owner process is another one, such as the process of droidlock run: an
     # unmanaged emulator that the agent process started is not unmanaged for its requests.
     agent_pid = find_agent(table, config.holder.agents, os.getpid(), os.environ)[0]
-    if label is not None and holder.owner_pid is None:
-        raise DroidlockError(_no_agent("--holding"))
-    # droidlock does not know the session of a process that the caller names.
     session = (
         Session(holder.agent, holder.session)
         if owner_pid is None and holder.agent is not None and holder.session is not None
         else None
     )
+    if label is not None and holder.owner_pid is None and not is_session_only(session):
+        raise DroidlockError(_no_agent("--holding"))
     give_up = machine.clock() + wait
     waiting = False
     owner_started = None
@@ -2914,7 +2937,7 @@ def _cmd_release(args: argparse.Namespace) -> int:
         lease_id = _labelled(store, owner, args.holding, args.resource, session).lease_id
     elif args.all:
         owner, session = _owner_process(config, args.owner_pid)
-        if owner is None:
+        if owner is None and not is_session_only(session):
             raise DroidlockError(
                 "release --all needs the agent process, and none was found: pass --owner-pid, or"
                 " release each lease with --resource and --lease"
@@ -3051,11 +3074,16 @@ def _labelled_leases(
     """Return the held leases of the holding with this label of the owner process or of its
     session (see `Session.continues`): the leases of `resources`, in their order, or every lease
     of the holding, in the order of the resources."""
-    if owner is None:
+    if owner is None and not is_session_only(session):
         raise DroidlockError(_no_agent("--holding"))
     leases = store.labelled(owner, label, session)
     if not leases:
-        raise NotHeld(f"process {owner} has no held holding with the label {label}")
+        who = (
+            f"session {session.agent}:{session.session_id}"
+            if owner is None and session is not None
+            else f"process {owner}"
+        )
+        raise NotHeld(f"{who} has no held holding with the label {label}")
     for resource in resources:
         if resource not in leases:
             raise NotHeld(f"the holding {label} has no held lease on {resource}")
@@ -3083,7 +3111,10 @@ def _owner_process(config: Config, owner_pid: int | None) -> tuple[int | None, S
         return owner_pid, None
     table = Machine().process_table()
     pid, agent = find_agent(table, config.holder.agents, os.getpid(), os.environ)
-    return pid, session_of(agent, os.environ)
+    session = session_of(agent, os.environ)
+    if session is None:
+        session = session_from_env(os.environ)
+    return pid, session
 
 
 def _released(

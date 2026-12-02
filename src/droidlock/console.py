@@ -31,7 +31,7 @@ from droidlock.history import (
     WARNED,
     Event,
 )
-from droidlock.identity import StartedBy
+from droidlock.identity import SESSION_ONLY_AGENTS, StartedBy
 from droidlock.lease import (
     DRAINING,
     FREE_TIMEOUT,
@@ -415,7 +415,7 @@ def holder_label(lease: Lease | Event) -> str:
     where = lease.issue or os.path.basename(owner) or owner
     session = (
         lease.session[:8]
-        if lease.session and lease.agent in ("opencode", "antigravity")
+        if lease.session and lease.agent in SESSION_ONLY_AGENTS
         else None
     )
     return " · ".join(part for part in (lease.agent, session, where, lease.purpose) if part) or NONE
@@ -494,7 +494,7 @@ def groups(events: Sequence[Event]) -> list[list[Event]]:
             event.resource,
             event.owner,
             event.agent,
-            event.session if event.agent in ("opencode", "antigravity") else None,
+            event.session if event.agent in SESSION_ONLY_AGENTS else None,
         )
         found.setdefault(key, []).append(event)
     return list(found.values())

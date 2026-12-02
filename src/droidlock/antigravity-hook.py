@@ -40,7 +40,7 @@ def _agent_env(conversation_id: str) -> dict[str, str]:
     }
 
 
-def _run_droidlock(args: list[str], conversation_id: str, cwd: str | None = None, timeout: int = 240) -> subprocess.CompletedProcess[str]:
+def _run_droidlock(args: list[str], conversation_id: str, cwd: str | None = None, timeout: int = 540) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [DROIDLOCK, *args],
         cwd=cwd or None,
@@ -52,7 +52,7 @@ def _run_droidlock(args: list[str], conversation_id: str, cwd: str | None = None
 
 
 def _segments(command: str) -> list[list[str]]:
-    return [part.strip().split() for part in re.split(r"&&|\|\||;|\|", command) if part.strip()]
+    return [part.strip().split() for part in re.split(r"&&|\|\||;|\||\r?\n", command) if part.strip()]
 
 
 def _program_index(words: list[str]) -> int:
@@ -64,13 +64,34 @@ def _program_index(words: list[str]) -> int:
     if words[i] == "timeout":
         i += 1
         while i < len(words) and words[i].startswith("-"):
-            i += 1
+            if words[i] in ("-k", "-s", "--kill-after", "--signal"):
+                i += 2
+            else:
+                i += 1
         i += 1
     elif words[i] == "env":
         i += 1
         while i < len(words) and ("=" in words[i] or words[i].startswith("-")):
-            i += 1
+            if words[i] in ("-u", "-C", "-S", "--unset", "--chdir"):
+                i += 2
+            else:
+                i += 1
     return i
+
+
+def _adb_subcommand(rest: list[str]) -> tuple[str, int]:
+    j = 0
+    while j < len(rest):
+        if rest[j] in ("--help", "--version"):
+            return (rest[j], j)
+        if rest[j] in ("-s", "-t", "-P", "-H", "-L"):
+            j += 2
+            continue
+        if rest[j].startswith("-"):
+            j += 1
+            continue
+        return (rest[j], j)
+    return ("", len(rest))
 
 
 def _forbidden_reason(command: str) -> str | None:
@@ -83,7 +104,10 @@ def _forbidden_reason(command: str) -> str | None:
         if program == "droidlock" and rest and rest[0] == "admin":
             return "droidlock admin debe ejecutarse desde una terminal del usuario, no desde un agente"
         if program == "adb":
-            if "kill-server" in rest or ("emu" in rest and "kill" in rest):
+            subcommand, idx = _adb_subcommand(rest)
+            if subcommand == "kill-server" or (
+                subcommand == "emu" and idx + 1 < len(rest) and rest[idx + 1] == "kill"
+            ):
                 return "no está permitido apagar el emulador ni el servidor adb desde un agente; usa droidlock status"
     return None
 
@@ -98,17 +122,8 @@ def is_device_command(command: str) -> bool:
         if program == "droidlock":
             continue
         if program == "adb":
-            j = 0
-            while j < len(rest):
-                if rest[j] in ("-s", "-t", "-P", "-H", "-L"):
-                    j += 2
-                    continue
-                if rest[j].startswith("-"):
-                    j += 1
-                    continue
-                break
-            subcommand = rest[j] if j < len(rest) else ""
-            if subcommand in HOST_ADB_COMMANDS:
+            subcommand, _ = _adb_subcommand(rest)
+            if not subcommand or subcommand in HOST_ADB_COMMANDS or subcommand == "--version":
                 continue
             return True
         joined = " ".join(rest)
@@ -132,13 +147,35 @@ def _held_leases(conversation_id: str, cwd: str | None = None) -> list[dict]:
         return []
 
 
+def _holding_label(agent: str, session_id: str) -> str:
+    raw = re.sub(r"[^A-Za-z0-9._-]+", "-", f"{agent}-{session_id}").strip("._-")
+    if not raw or not raw[0].isalnum():
+        raw = f"a{raw}"
+    return raw[:64]
+
+
+def _pick_lease(leases: list[dict], holding: str | None = None) -> dict | None:
+    if not leases:
+        return None
+    if holding:
+        matching = [l for l in leases if l.get("label") == holding]
+        leases = matching if matching else [l for l in leases if l.get("label") is None]
+    if not leases:
+        return None
+    ready = [l for l in leases if l.get("state") == "ready"]
+    return ready[0] if ready else leases[0]
+
+
 def _ensure_lease(conversation_id: str, cwd: str | None = None) -> dict:
+    holding = _holding_label("antigravity", conversation_id)
     held = _held_leases(conversation_id, cwd=cwd)
-    if held:
-        return held[0]
+    chosen = _pick_lease(held, holding)
+    if chosen is not None:
+        return chosen
     res = _run_droidlock(
         [
             "acquire",
+            "--holding", holding,
             "--where", "kind=emulator",
             "--start",
             "--for", f"antigravity:{conversation_id}",
@@ -148,7 +185,7 @@ def _ensure_lease(conversation_id: str, cwd: str | None = None) -> dict:
         ],
         conversation_id,
         cwd=cwd,
-        timeout=240,
+        timeout=540,
     )
     if res.returncode != 0:
         detail = (res.stderr or res.stdout or "no pude adquirir el emulador").strip()
@@ -172,6 +209,8 @@ def handle_pre_tool_use(payload: dict) -> dict:
     if forbidden:
         return {"decision": "deny", "reason": forbidden}
     if not is_device_command(command):
+        return {"decision": "ask"}
+    if os.environ.get("DROIDLOCK_LEASE") or re.search(r"\bDROIDLOCK_LEASE=", command):
         return {"decision": "ask"}
     conversation_id = payload.get("conversationId")
     if not isinstance(conversation_id, str) or not conversation_id:
@@ -198,7 +237,11 @@ def handle_stop(payload: dict) -> dict:
     if not isinstance(conversation_id, str) or not conversation_id:
         return {}
     cwd = payload.get("cwd") if isinstance(payload.get("cwd"), str) else None
+    holding = _holding_label("antigravity", conversation_id)
     for lease in _held_leases(conversation_id, cwd=cwd):
+        label = lease.get("label")
+        if label is not None and label != holding:
+            continue
         lease_id = lease.get("lease_id")
         if not lease_id:
             continue

@@ -26,7 +26,7 @@ from droidlock.system import Process, started_no_later
 # continues its holdings. An agent without one loses only that.
 SESSION_VARIABLES = {
     "claude": "CLAUDE_CODE_SESSION_ID",
-    "codex": "CODEX_SESSION_ID",
+    "codex": "CODEX_THREAD_ID",
     "opencode": "OPENCODE_SESSION_ID",
     "antigravity": "ANTIGRAVITY_CONVERSATION_ID",
     "gemini": "GEMINI_SESSION_ID",
@@ -38,6 +38,12 @@ SESSION_VARIABLES = {
 # Agents whose sessions share one server or daemon process, so the session id—not the owner PID—
 # identifies the caller.
 SESSION_ONLY_AGENTS = ("opencode", "antigravity")
+PROCESS_ALIASES: dict[str, str] = {"agy": "antigravity", "kiro-cli": "kiro"}
+
+
+def is_session_only(session: Session | None) -> bool:
+    """Return whether `session` belongs to an agent whose sessions share one process."""
+    return session is not None and session.agent in SESSION_ONLY_AGENTS
 # The variable in which an agent gives the pid of its agent process, for the agents that set
 # one. A command that has left the process tree of its agent, for example with nohup, keeps the
 # environment that it got from the agent.
@@ -106,8 +112,11 @@ def find_holder(
 
 def agent_session(agent: str | None, env: Mapping[str, str]) -> str | None:
     """Return the id of the session that the environment gives for an agent, when it is valid."""
-    variable = SESSION_VARIABLES.get(agent or "")
-    session = env.get(variable) if variable else None
+    if agent == "codex":
+        session = env.get("CODEX_SESSION_ID") or env.get("CODEX_THREAD_ID")
+    else:
+        variable = SESSION_VARIABLES.get(agent or "")
+        session = env.get(variable) if variable else None
     return session if session and SESSION.fullmatch(session) else None
 
 
@@ -130,6 +139,8 @@ def agent_from_env(env: Mapping[str, str]) -> str | None:
     if env.get("ANTIGRAVITY_AGENT") == "1" or env.get("AI_AGENT") == "antigravity":
         return "antigravity" if env.get("ANTIGRAVITY_CONVERSATION_ID") else None
     ai_agent = env.get("AI_AGENT")
+    if ai_agent == "codex" and (env.get("CODEX_THREAD_ID") or env.get("CODEX_SESSION_ID")):
+        return "codex"
     if ai_agent in SESSION_VARIABLES and env.get(SESSION_VARIABLES[ai_agent]):
         return ai_agent
     return None
@@ -322,19 +333,23 @@ def caller_branch(
 
 
 def agent_name(process: Process, agents: Sequence[str]) -> str | None:
-    """Return the name of the program of a process when it is a known agent."""
+    """Return the canonical name of the program of a process when it is a known agent."""
     # macOS shows the full path of the executable, which for an agent that an app ships is a
     # path inside the app. The name is compared case-sensitively: the Claude app itself is
     # "Claude", and it is not the agent.
     name = os.path.basename(process.program)
-    return name if name in agents else None
+    canonical = PROCESS_ALIASES.get(name, name)
+    if name in agents or canonical in agents:
+        return canonical
+    return None
 
 
 def _is_agent(process: Process, agent: str) -> bool:
     """Whether the program of a process is an agent, also when the agent gave the process a title
     such as "claude bg-spare"."""
     name = os.path.basename(process.program)
-    return name == agent or name.startswith(agent + " ")
+    canonical = PROCESS_ALIASES.get(name, name)
+    return canonical == agent or name.startswith(agent + " ")
 
 
 def purpose_text(text: str) -> str | None:

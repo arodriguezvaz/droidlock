@@ -603,16 +603,39 @@ def _antigravity(home: Path) -> list[Check]:
 
 def _opencode_listing(home: Path, directory: Path) -> Check:
     name = "opencode-config"
+    legacy_dir = home / ".config" / "opencode" / "plugins" / "banksman-opencode"
+    if legacy_dir.exists():
+        return Check(
+            name,
+            WARN,
+            f"legacy banksman OpenCode integration detected in {legacy_dir}; remove"
+            " banksman-opencode and any banksman entries",
+            f"rm -rf {legacy_dir}",
+        )
     if not directory.is_dir():
         return Check(name, SKIP, f"the OpenCode plugin is not installed: {directory} does not exist")
-    path = next((home / each for each in OPENCODE_CONFIG_FILES if (home / each).is_file()), None)
-    if path is None:
+    existing = [home / each for each in OPENCODE_CONFIG_FILES if (home / each).is_file()]
+    if not existing:
         return Check(
             name,
             OK,
             f"{directory} is in the global plugin directory, which OpenCode discovers; no"
             " OpenCode configuration names it",
         )
+    for cfg in existing:
+        try:
+            cfg_text = _read(cfg)
+        except _Unreadable:
+            continue
+        if cfg_text is not None and "banksman" in cfg_text:
+            return Check(
+                name,
+                WARN,
+                f"legacy banksman OpenCode integration detected in {cfg}; remove"
+                " banksman-opencode and any banksman entries",
+                f"rm -rf {legacy_dir} and remove banksman entries from {cfg}",
+            )
+    path = existing[0]
     try:
         text = _read(path)
     except _Unreadable as exc:
@@ -839,12 +862,16 @@ def _is_wrapper(path: Path) -> bool:
 
 
 def _is_agent_shim(path: Path) -> bool:
-    """Whether this file is the universal adb shim of this version."""
+    """Whether this file is the universal agent-aware adb shim."""
     try:
-        text = _read(path)
+        head = _read_bytes(path, 1024)
     except _Unreadable:
         return False
-    return text is not None and text == printed.agent_shim()
+    return (
+        head is not None
+        and b"Universal agent-aware adb shim." in head
+        and b"DROIDLOCK_ADB_WRAPPER" in head
+    )
 
 
 def _read(path: Path) -> str | None:

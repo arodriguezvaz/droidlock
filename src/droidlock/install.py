@@ -177,18 +177,17 @@ def apply(result: Plan) -> list[Action]:
 
 
 def _managed_paths(options: Options) -> list[Path]:
-    paths = [
-        AGENT_SHIM,
-        ADB_WRAPPER,
-        GRADLE_GUARD_INIT,
-        GRADLE_GUARD,
-    ]
-    if options.opencode:
+    paths: list[Path] = []
+    if options.adb_files:
+        paths += [AGENT_SHIM, ADB_WRAPPER]
+    if options.gradle:
+        paths += [GRADLE_GUARD_INIT, GRADLE_GUARD]
+    if options.plugin and options.opencode:
         paths += [
             OPENCODE_PLUGIN_DIR / "index.ts",
             OPENCODE_PLUGIN_DIR / "package.json",
         ]
-    if options.antigravity:
+    if options.plugin and options.antigravity:
         paths += [
             ANTIGRAVITY_PLUGIN_DIR / "plugin.json",
             ANTIGRAVITY_PLUGIN_DIR / "hooks.json",
@@ -225,7 +224,40 @@ def uninstall(options: Options) -> list[Path]:
             directory.rmdir()
         except OSError:
             pass
+    if options.opencode:
+        _unpin_opencode_plugin(options)
     return removed
+
+
+def _unpin_opencode_plugin(options: Options) -> None:
+    entry = str(options.target(OPENCODE_PLUGIN_DIR))
+    for relative in OPENCODE_CONFIG_FILES:
+        path = options.target(relative)
+        if not path.is_file():
+            continue
+        try:
+            mode = stat.S_IMODE(path.stat().st_mode)
+            text = path.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        if entry not in text and OPENCODE_PLUGIN_NAME not in text:
+            continue
+        updated = text
+        for target in (entry, OPENCODE_PLUGIN_NAME):
+            updated = re.sub(
+                rf',?\s*"{re.escape(target)}"\s*,?',
+                lambda m: "," if m.group(0).startswith(",") and m.group(0).endswith(",") else "",
+                updated,
+            )
+        updated = re.sub(r"\[\s*,", "[", updated)
+        updated = re.sub(r",\s*\]", "]", updated)
+        if updated != text:
+            try:
+                json.loads(_strip_jsonc(updated))
+            except ValueError:
+                continue
+            with contextlib.suppress(OSError):
+                _write(path, updated.encode("utf-8"), mode)
 
 
 def report(result: Plan, *, dry_run: bool) -> str:
@@ -426,15 +458,34 @@ def _merge_plugin(text: str, entry: str) -> str | None:
             + text[end:]
         )
     else:
-        brace = text.find("{")
+        brace = _first_open_brace(text)
         if brace < 0:
             return None
-        merged = text[: brace + 1] + f'\n  "plugins": [{json.dumps(entry)}],' + text[brace + 1 :]
+        empty = text[brace + 1 :].lstrip().startswith("}")
+        comma = "" if empty else ","
+        merged = text[: brace + 1] + f'\n  "plugins": [{json.dumps(entry)}]{comma}' + text[brace + 1 :]
     try:
         json.loads(_strip_jsonc(merged))
     except ValueError:
         return None
     return merged
+
+
+def _first_open_brace(text: str) -> int:
+    i = 0
+    while i < len(text):
+        if text[i : i + 2] == "//":
+            nl = text.find("\n", i + 2)
+            i = len(text) if nl < 0 else nl + 1
+            continue
+        if text[i : i + 2] == "/*":
+            end = text.find("*/", i + 2)
+            i = len(text) if end < 0 else end + 2
+            continue
+        if text[i] == "{":
+            return i
+        i += 1
+    return -1
 
 
 def _last_token_end(text: str) -> int:

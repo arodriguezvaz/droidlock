@@ -43,6 +43,7 @@ from droidlock import android, trace
 from droidlock.android import Transport
 from droidlock.config import STRICT, Android, Config, HolderRules, load_config
 from droidlock.errors import DroidlockError
+from droidlock.identity import SESSION_ONLY_AGENTS
 from droidlock.fencing import ancestors
 from droidlock.history import (
     COMMAND,
@@ -678,7 +679,7 @@ class Caller:
 
     @cached_property
     def _by_process(self) -> set[str]:
-        if self._session is not None and self._session.agent in ("opencode", "antigravity"):
+        if self._session is not None and self._session.agent in SESSION_ONLY_AGENTS:
             # OpenCode and Antigravity can share a server process across sessions, so its owner
             # process says nothing about which session a lease belongs to. The session is the
             # identity.
@@ -694,7 +695,7 @@ class Caller:
         session = self._session
         if session is None:
             return set()
-        if session.agent in ("opencode", "antigravity"):
+        if session.agent in SESSION_ONLY_AGENTS:
             return {
                 lease.holding
                 for lease in self.leases

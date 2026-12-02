@@ -31,7 +31,7 @@ _LAUNCHCTL = "/bin/launchctl"
 _CRON_TIMES = "*/5 * * * *"
 _CRON_END = " >/dev/null"
 # A line of a crontab that runs droidlock reap, as this droidlock prints it or not.
-_CRON_REAP = re.compile(r"^[^#].*\bdroidlock\b.*\breap\b")
+_CRON_REAP = re.compile(r"^\s*[^#\s].*\bdroidlock\b.*\breap\b")
 _TIMEOUT_SECONDS = 10.0
 _MAX_OUTPUT = 1024 * 1024
 _HEAD = """\

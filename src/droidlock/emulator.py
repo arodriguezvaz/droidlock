@@ -558,8 +558,9 @@ def start(
     finally:
         os.close(log)
     # The emulator command replaces itself with the emulator, so the pid is the emulator's.
-    started = system.running([process.pid]).get(process.pid)
+    started: str | None = None
     try:
+        started = system.running([process.pid]).get(process.pid)
         if started is not None:
             with changing(kind, system) as known:
                 known[resource] = Known(
@@ -568,9 +569,17 @@ def start(
         _wait_for_boot(settings, resource, serial, process, deadline, clock, sleep, run, check)
     except BaseException:
         if started is not None:
-            stop(system, process.pid, started, clock=clock, sleep=sleep)
-            with contextlib.suppress(DroidlockError), changing(kind, system) as known:
-                known.pop(resource, None)
+            if stop(system, process.pid, started, clock=clock, sleep=sleep):
+                with contextlib.suppress(DroidlockError), changing(kind, system) as known:
+                    known.pop(resource, None)
+        elif process.poll() is None:
+            with contextlib.suppress(OSError):
+                process.terminate()
+            try:
+                process.wait(timeout=_KILL_SECONDS)
+            except subprocess.TimeoutExpired:
+                with contextlib.suppress(OSError):
+                    process.kill()
         with contextlib.suppress(subprocess.TimeoutExpired):
             process.wait(timeout=_KILL_SECONDS)
         raise
@@ -588,6 +597,7 @@ def _wait_for_boot(
     run: android.Run | None,
     check: Callable[[], None] | None,
 ) -> None:
+    booted_without_name = False
     while True:
         if check is not None:
             check()
@@ -599,16 +609,21 @@ def _wait_for_boot(
             )
         if android.booted(settings, serial, run):
             name = android.avd_name(settings, serial, run)
-            if name != resource:
-                # A program outside droidlock took the port before the emulator could.
-                raise EmulatorError(
-                    f"{serial} is not the emulator of {resource} but of {name or 'another AVD'}"
-                )
-            return
+            if name is not None:
+                if name != resource:
+                    # A program outside droidlock took the port before the emulator could.
+                    raise EmulatorError(
+                        f"{serial} is not the emulator of {resource} but of {name}"
+                    )
+                return
+            booted_without_name = True
         left = deadline - clock()
         if left <= 0:
+            detail = " (booted, but avd_name did not respond)" if booted_without_name else ""
             raise EmulatorError(
                 f"the emulator of {resource} did not complete its boot by the boot deadline"
+                f"{detail}{_last_line(resource)} (if cold booting or loading a corrupt snapshot,"
+                " raise boot_timeout or add -no-snapshot-save to start_args)"
             )
         sleep(min(_POLL_SECONDS, left))
 

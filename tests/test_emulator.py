@@ -383,10 +383,9 @@ def test_a_boot_that_does_not_complete_by_the_boot_deadline_ends_the_emulator(
     status, values, err = acquire(capsys, "--where", "avd=qa_phone", "--start")
     assert time.monotonic() - started < 30
     assert (status, values) == (1, {})
-    assert (
-        "cannot start qa_phone: the emulator of qa_phone did not complete its boot by the boot"
-        " deadline; the lease is given back"
-    ) in err
+    assert "cannot start qa_phone: the emulator of qa_phone did not complete its boot by the boot deadline" in err
+    assert "boot_timeout" in err
+    assert "the lease is given back" in err
     assert leases() == {}
     assert known() == {}
     (pid,) = sdk.emulator_pids()

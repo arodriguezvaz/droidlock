@@ -116,8 +116,8 @@ agents = ["opencode", "claude", "codex", "antigravity", "cursor", "gemini", "her
 preset = "android-emulator"
 preselect = ["*"]
 unmanaged = "grant"
-boot_timeout = "4m"
-start_args = ["-no-window", "-no-audio", "-no-boot-anim", "-gpu", "swiftshader_indirect"]
+boot_timeout = "8m"
+start_args = ["-no-window", "-no-audio", "-no-boot-anim", "-no-snapshot-save", "-gpu", "swiftshader_indirect"]
 
 [guard]
 strict = true

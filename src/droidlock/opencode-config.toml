@@ -1,5 +1,5 @@
 [holder]
-agents = ["opencode", "antigravity", "claude", "codex", "gemini", "cursor", "kiro", "pi", "hermes"]
+agents = ["opencode", "antigravity", "agy", "claude", "codex", "gemini", "cursor", "kiro", "kiro-cli", "pi", "hermes"]
 
 # Uncomment only if the SDK or AVD home is not the default for your platform.
 # [android]
@@ -10,8 +10,8 @@ agents = ["opencode", "antigravity", "claude", "codex", "gemini", "cursor", "kir
 preset = "android-emulator"
 preselect = ["*"]
 unmanaged = "grant"
-boot_timeout = "4m"
-start_args = ["-no-window", "-no-audio", "-no-boot-anim", "-gpu", "swiftshader_indirect"]
+boot_timeout = "8m"
+start_args = ["-no-window", "-no-audio", "-no-boot-anim", "-no-snapshot-save", "-gpu", "swiftshader_indirect"]
 
 [guard]
 strict = true

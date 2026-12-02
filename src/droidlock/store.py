@@ -23,6 +23,7 @@ from pathlib import Path
 from droidlock import LEASE_SCHEMA, fencing, trace
 from droidlock.assign import Option, Part, assign
 from droidlock.errors import DroidlockError
+from droidlock.identity import SESSION_ONLY_AGENTS, is_session_only
 from droidlock.history import (
     ACQUIRE,
     FORCE_RELEASE,
@@ -525,7 +526,7 @@ class Store:
             for choice in need.choices:
                 check_names(choice.resource, choice.kind, holder)
         if label is not None:
-            _check_label(label, holder.owner_pid)
+            _check_label(label, holder.owner_pid, session)
         seen = tuple(seen)
         with self._lock():
             entries, serials = self._see(self._scan(), seen)
@@ -697,11 +698,11 @@ class Store:
             return self._holding(self._scan(), lease_id)
 
     def labelled(
-        self, owner_pid: int, label: str, session: Session | None = None
+        self, owner_pid: int | None, label: str, session: Session | None = None
     ) -> dict[str, Lease]:
         """Return the valid held leases of the holding with this label whose owner process is
         `owner_pid`, or that `session` continues, by resource."""
-        _check_label(label, owner_pid)
+        _check_label(label, owner_pid, session)
         with self._lock():
             return self._labelled(self._scan(), owner_pid, label, session)
 
@@ -1436,8 +1437,13 @@ class Store:
                 next(lease.lease_id for lease in leases if lease.holding == holding)
                 for holding in holdings
             )
+            who = (
+                f"session {session.agent}:{session.session_id}"
+                if owner_pid is None and session is not None
+                else f"process {owner_pid}"
+            )
             raise DroidlockError(
-                f"process {owner_pid} has {len(holdings)} holdings with the label {label}, with"
+                f"{who} has {len(holdings)} holdings with the label {label}, with"
                 f" the leases {ids}: give the id of one of them with --lease instead"
             )
         return {lease.resource: lease for lease in leases}
@@ -1466,7 +1472,7 @@ class Store:
         another session the caller's. Without a session, the owner process decides.
         """
         held = [entry for entry in entries if isinstance(entry, Lease) and entry.state in HELD]
-        if session is not None and session.agent in ("opencode", "antigravity"):
+        if session is not None and session.agent in SESSION_ONLY_AGENTS:
             # OpenCode and Antigravity can run multiple sessions under one shared process, so the
             # owner process cannot tell the sessions apart. The session is the identity.
             mine = [
@@ -1929,13 +1935,13 @@ def _matches(pattern: re.Pattern[str], value: object) -> bool:
     return isinstance(value, str) and pattern.fullmatch(value) is not None
 
 
-def _check_label(label: str, owner_pid: int | None) -> None:
+def _check_label(label: str, owner_pid: int | None, session: Session | None = None) -> None:
     if not is_label(label):
         raise DroidlockError(
             f"not a valid label: {label!r}. A label starts with a letter or a digit, has only"
             " letters, digits, '.', '_', and '-', and has at most 64 characters"
         )
-    if owner_pid is None:
+    if owner_pid is None and not is_session_only(session):
         # Without an owner process, every caller of the user would share the label.
         raise DroidlockError("a label needs an owner process: the agent process, or --owner-pid")
 

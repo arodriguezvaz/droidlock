@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 from collections.abc import Mapping
@@ -31,7 +32,7 @@ HOST_COMMANDS = {
 FORBIDDEN = (("emu", "kill"), ("kill-server",))
 
 
-def subcommand(arguments: list[str]) -> str:
+def subcommand_index(arguments: list[str]) -> int:
     i = 0
     while i < len(arguments):
         word = arguments[i]
@@ -41,8 +42,32 @@ def subcommand(arguments: list[str]) -> str:
         if word.startswith("-"):
             i += 1
             continue
-        return word
-    return ""
+        return i
+    return len(arguments)
+
+
+def subcommand(arguments: list[str]) -> str:
+    idx = subcommand_index(arguments)
+    return arguments[idx] if idx < len(arguments) else ""
+
+
+def is_forbidden(arguments: list[str]) -> bool:
+    idx = subcommand_index(arguments)
+    if idx >= len(arguments):
+        return False
+    cmd = arguments[idx]
+    if cmd == "kill-server":
+        return True
+    if cmd == "emu" and idx + 1 < len(arguments) and arguments[idx + 1] == "kill":
+        return True
+    return False
+
+
+def _holding_label(agent: str, session_id: str) -> str:
+    raw = re.sub(r"[^A-Za-z0-9._-]+", "-", f"{agent}-{session_id}").strip("._-")
+    if not raw or not raw[0].isalnum():
+        raw = f"a{raw}"
+    return raw[:64]
 
 
 def fail(message: str, status: int = 75) -> None:
@@ -87,9 +112,16 @@ def detect_session(env: Mapping[str, str] | None = None) -> tuple[str, str, dict
                 "ANTIGRAVITY_CONVERSATION_ID": antigravity_session,
             },
         )
+    codex_session = source.get("CODEX_SESSION_ID") or source.get("CODEX_THREAD_ID")
+    if codex_session:
+        extra = {"AI_AGENT": "codex"}
+        if source.get("CODEX_SESSION_ID"):
+            extra["CODEX_SESSION_ID"] = source["CODEX_SESSION_ID"]
+        if source.get("CODEX_THREAD_ID"):
+            extra["CODEX_THREAD_ID"] = source["CODEX_THREAD_ID"]
+        return ("codex", source.get("CODEX_THREAD_ID") or codex_session, extra)
     for agent, var in (
         ("claude", "CLAUDE_CODE_SESSION_ID"),
-        ("codex", "CODEX_SESSION_ID"),
         ("gemini", "GEMINI_SESSION_ID"),
         ("cursor", "CURSOR_SESSION_ID"),
         ("kiro", "KIRO_SESSION_ID"),
@@ -111,9 +143,9 @@ def main() -> None:
     agent, session, agent_env = detected
 
     command = subcommand(arguments)
-    if command in HOST_COMMANDS:
+    if not command or command in HOST_COMMANDS or "--help" in arguments[:subcommand_index(arguments)] or "--version" in arguments[:subcommand_index(arguments)]:
         os.execv(WRAPPER, [WRAPPER, *arguments])
-    if any(all(part in arguments for part in forbidden) for forbidden in FORBIDDEN):
+    if is_forbidden(arguments):
         fail("no está permitido apagar el emulador ni el servidor adb desde un agente; usa droidlock status", 1)
     if os.environ.get("DROIDLOCK_LEASE"):
         # The agent plugin/hook already acquired the lease and put its token in the command.
@@ -121,6 +153,7 @@ def main() -> None:
 
     env = {**os.environ, **agent_env}
 
+    holding = _holding_label(agent, session)
     lease = None
     try:
         found = run([DROIDLOCK, "held", "--json"], env, 15)
@@ -130,7 +163,12 @@ def main() -> None:
         try:
             leases = json.loads(found.stdout).get("leases") or []
             if leases:
-                lease = leases[0]
+                matching = [l for l in leases if l.get("label") == holding]
+                pool = matching or [l for l in leases if l.get("label") is None]
+                ready = [l for l in pool if l.get("state") == "ready"]
+                lease = ready[0] if ready else (pool[0] if pool else None)
+                if lease is not None and not lease.get("lease_id"):
+                    lease = None
         except (ValueError, AttributeError):
             lease = None
 
@@ -140,6 +178,7 @@ def main() -> None:
                 [
                     DROIDLOCK,
                     "acquire",
+                    "--holding", holding,
                     "--where", "kind=emulator",
                     "--start",
                     "--for", f"{agent}:{session}",
@@ -148,7 +187,7 @@ def main() -> None:
                     "--json",
                 ],
                 env,
-                240,
+                540,
             )
         except (OSError, subprocess.TimeoutExpired) as error:
             fail(f"no pude pedir el emulador: {error}")

@@ -469,3 +469,81 @@ def test_install_antigravity_dry_run_command(capsys, tmp_path, monkeypatch):
     out = capsys.readouterr().out
     assert "would create" in out
     assert not (home / doctor.ANTIGRAVITY_PLUGIN_DIR / "hook.py").exists()
+
+
+# ---------------------------------------------------------------------------
+# Regression tests: aliases, label matching, codex threads, parsers
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("program", "configured", "expected_agent"),
+    [
+        ("/home/andres/.local/bin/agy", ("antigravity",), "antigravity"),
+        ("/home/andres/.local/bin/agy", ("agy",), "antigravity"),
+        ("/usr/local/bin/kiro-cli", ("kiro",), "kiro"),
+        ("/usr/local/bin/kiro-cli", ("kiro-cli",), "kiro"),
+    ],
+)
+def test_find_holder_canonicalizes_process_aliases(tmp_path, program, configured, expected_agent):
+    (tmp_path / ".git").mkdir()
+    machine = FakeSystem()
+    machine.spawn(AGENT_PID, program=program)
+    machine.spawn(SHELL, parent=AGENT_PID)
+    env = ENV_A if expected_agent == "antigravity" else {"KIRO_SESSION_ID": "kiro-1"}
+    found = find_holder(
+        machine.process_table(),
+        HolderRules(agents=configured),
+        cwd=str(tmp_path),
+        env=env,
+        pid=SHELL,
+    )
+    assert found.owner_pid == AGENT_PID
+    assert found.agent == expected_agent
+
+
+def test_guard_allows_antigravity_lease_without_token_when_agy_is_configured(state_dir, system):
+    store = Store(state_dir, system)
+    _lease(store, system, "emu-1", "emulator-5554", SESSION_A)
+    result = check(
+        ["-s", "emulator-5554", "shell"],
+        load_config(),
+        ENV_A,
+        system,
+    )
+    assert result.verdict is None
+
+
+def test_store_allows_labelled_without_owner_pid_for_session_only_agent(state_dir, system):
+    store = Store(state_dir, system)
+    holder = Holder(OWNER_A, owner_pid=None, agent="antigravity", session="conv-aaaa-1111")
+    store.acquire("emu-1", "emulator", holder)
+    assert store.labelled(None, "antigravity-conv-aaaa-1111", SESSION_A) == {}
+
+
+def test_hook_pick_lease_matches_label_and_ignores_other_labels():
+    leases = [
+        {"lease_id": "l1", "label": "other-label", "state": "ready"},
+        {"lease_id": "l2", "label": "antigravity-conv-1", "state": "ready"},
+    ]
+    picked = _hook._pick_lease(leases, "antigravity-conv-1")
+    assert picked is not None and picked["lease_id"] == "l2"
+    assert _hook._pick_lease([{"lease_id": "l1", "label": "other-label", "state": "ready"}], "antigravity-conv-1") is None
+
+
+def test_shim_detect_session_distinguishes_codex_threads():
+    env1 = {"CODEX_SESSION_ID": "ses-shared", "CODEX_THREAD_ID": "thread-1"}
+    env2 = {"CODEX_SESSION_ID": "ses-shared", "CODEX_THREAD_ID": "thread-2"}
+    assert _shim.detect_session(env1)[1] == "thread-1"
+    assert _shim.detect_session(env2)[1] == "thread-2"
+
+
+def test_hook_parses_multiline_wrappers_and_host_adb():
+    assert _hook.is_device_command("cd /app\n./gradlew connectedDebugAndroidTest")
+    assert _hook._forbidden_reason("echo ok\nadb kill-server") is not None
+    assert _hook._forbidden_reason("timeout -k 5 10 adb kill-server") is not None
+    assert _hook._forbidden_reason("env -u FOO adb kill-server") is not None
+    assert _hook._forbidden_reason("adb shell echo kill-server") is None
+    assert not _hook.is_device_command("adb --help")
+    assert not _hook.is_device_command("adb --version")
+    assert not _hook.is_device_command("adb")
